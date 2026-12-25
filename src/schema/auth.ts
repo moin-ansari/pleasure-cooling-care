@@ -1,22 +1,10 @@
-import * as z from "zod";
+import { z } from "./z";
 
 export const LoginSchema = z.object({
-    email:z.string().email({
-        message: "Email is requied"
+    email: z.string().email({
+        message: "Email is requied",
     }),
     password: z.string().min(1, {
-        message: "Password is required"
-    }),    
-})
-
-export const RegisterSchema = z.object({
-    email:z.string().email({
-        message: "Email is requied"
+        message: "Password is required",
     }),
-    password: z.string().min(1, {
-        message: "Password is required"
-    }),    
-    secretCode: z.string().min(1, {
-        message: "code is required"
-    }),   
-})
+});

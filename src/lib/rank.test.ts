@@ -18,7 +18,9 @@ describe("rankFor", () => {
         expect(rankFor(150, 4.1)).toBe("SILVER");
     });
     it("honours custom thresholds", () => {
-        expect(rankFor(3, 4, { SILVER: { minJobs: 3, minRating: 4 }, GOLD: { minJobs: 9, minRating: 5 }, DIAMOND: { minJobs: 99, minRating: 5 } })).toBe("SILVER");
+        expect(rankFor(3, 4, { SILVER: { minJobs: 3, minRating: 4 }, GOLD: { minJobs: 9, minRating: 5 }, DIAMOND: { minJobs: 99, minRating: 5 } })).toBe(
+            "SILVER",
+        );
     });
 });
 

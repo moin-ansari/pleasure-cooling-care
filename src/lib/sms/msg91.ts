@@ -46,7 +46,11 @@ export async function sendSms(key: SmsTemplateKey, phone: string, values: string
         if (res.ok && json.type !== "error") return { status: "SENT", response: (json.message ?? text ?? "ok").toString().slice(0, 300) };
         return { status: "FAILED", response: `HTTP ${res.status}: ${(json.message ?? text).toString().slice(0, 300)}` };
     } catch (error: any) {
-        return { status: "FAILED", response: error?.name === "AbortError" ? `MSG91 did not answer within ${TIMEOUT_MS / 1000} seconds` : `Could not reach MSG91: ${error?.message ?? error}` };
+        return {
+            status: "FAILED",
+            response:
+                error?.name === "AbortError" ? `MSG91 did not answer within ${TIMEOUT_MS / 1000} seconds` : `Could not reach MSG91: ${error?.message ?? error}`,
+        };
     } finally {
         clearTimeout(timer);
     }

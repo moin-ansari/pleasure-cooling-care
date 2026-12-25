@@ -36,7 +36,11 @@ export interface AdminAreaItem extends ServiceAreaItem {
 
 // Cities the admin may see: the owner sees all of them, a co-admin only their store's.
 export async function listServiceAreasForAdmin(scope: AdminScope): Promise<AdminAreaItem[]> {
-    const rows = await db.serviceArea.findMany({ where: areaWhere(scope), select: { ...select, storeId: true, store: { select: { name: true } } }, orderBy: [{ state: "asc" }, { district: "asc" }] });
+    const rows = await db.serviceArea.findMany({
+        where: areaWhere(scope),
+        select: { ...select, storeId: true, store: { select: { name: true } } },
+        orderBy: [{ state: "asc" }, { district: "asc" }],
+    });
     return rows.map(({ store, ...a }) => ({ ...a, storeName: store.name }));
 }
 
@@ -54,7 +58,14 @@ export async function createServiceArea(scope: AdminScope, raw: unknown): Promis
             data: { state: parsed.data.state, district: parsed.data.district, isActive: parsed.data.isActive, storeId },
             select: { ...select, storeId: true, store: { select: { name: true } } },
         });
-        await logAudit({ actorType: "admin", actorId: scope.adminId, action: "serviceArea.create", entity: "ServiceArea", entityId: area.id, after: { district: area.district, storeId } });
+        await logAudit({
+            actorType: "admin",
+            actorId: scope.adminId,
+            action: "serviceArea.create",
+            entity: "ServiceArea",
+            entityId: area.id,
+            after: { district: area.district, storeId },
+        });
         const { store: s, ...rest } = area;
         return ok({ ...rest, storeName: s.name });
     } catch (error) {
@@ -71,7 +82,11 @@ export async function updateServiceArea(scope: AdminScope, id: string, raw: unkn
     if (!before) return fail("not_found", "District not found");
 
     try {
-        const area = await db.serviceArea.update({ where: { id }, data: { state: parsed.data.state, district: parsed.data.district, isActive: parsed.data.isActive }, select });
+        const area = await db.serviceArea.update({
+            where: { id },
+            data: { state: parsed.data.state, district: parsed.data.district, isActive: parsed.data.isActive },
+            select,
+        });
         await logAudit({ actorType: "admin", actorId: scope.adminId, action: "serviceArea.update", entity: "ServiceArea", entityId: id, before, after: area });
         return ok(area);
     } catch (error) {

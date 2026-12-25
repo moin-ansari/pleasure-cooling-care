@@ -29,12 +29,20 @@ export async function PUT(request: NextRequest) {
                 const raw = String(body?.adminAlertPhone ?? "");
                 const phone = raw.trim() === "" ? "" : normalizeIndianMobile(raw);
                 const storeId = scope.storeIds ? scope.storeIds[0] : await getMainStoreId();
-                return respond(await updateStoreAlertPhone(scope, storeId, { adminAlertPhone: phone }), (d) => (d.adminAlertPhone ? "Alert number saved" : "New booking alerts turned off"), { withData: false });
+                return respond(
+                    await updateStoreAlertPhone(scope, storeId, { adminAlertPhone: phone }),
+                    (d) => (d.adminAlertPhone ? "Alert number saved" : "New booking alerts turned off"),
+                    { withData: false },
+                );
             }
             case "cutoff":
                 return respond(await updateCancelCutoff(scope, body), "Cancellation rule saved", { withData: false });
             case "ranks":
-                return respond(await updateRankSettings(scope, body), (d) => (d.updated ? `Ranks saved. ${d.updated} technician${d.updated === 1 ? "" : "s"} changed rank.` : "Ranks saved"), { withData: false });
+                return respond(
+                    await updateRankSettings(scope, body),
+                    (d) => (d.updated ? `Ranks saved. ${d.updated} technician${d.updated === 1 ? "" : "s"} changed rank.` : "Ranks saved"),
+                    { withData: false },
+                );
             default:
                 return NextResponse.json({ status: "error", code: "invalid", message: "Unknown settings section" }, { status: 400 });
         }

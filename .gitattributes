@@ -1,0 +1,2 @@
+# Same line endings on Windows and Mac, so files are not shown as changed after a copy.
+* text=auto eol=lf

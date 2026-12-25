@@ -4,6 +4,7 @@ import { logAudit } from "@/lib/audit";
 import type { ApplianceCategoryValue } from "@/constants/appliances";
 import { BulkServiceSchema, ServiceCreateSchema, ServiceInputSchema, ServicePatchSchema, bulkPrice } from "@/schema/service";
 import type { ServiceItem } from "@/types/service";
+import { IMAGE_ELSEWHERE, canShowImage } from "@/lib/storage";
 import { fail, ok, type Result } from "./result";
 
 const select = {
@@ -15,6 +16,7 @@ const select = {
     image: true,
     desc: true,
     warrantyDurationDays: true,
+    durationMinutes: true,
     isActive: true,
 } as const;
 
@@ -51,6 +53,7 @@ export async function createServices(adminId: string, raw: unknown): Promise<Res
     const parsed = ServiceCreateSchema.safeParse(raw);
     if (!parsed.success) return fail("invalid", parsed.error.issues[0].message);
     const v = parsed.data;
+    if (!canShowImage(v.image)) return fail("bad_image", IMAGE_ELSEWHERE);
     const subTypes = Array.from(new Set(v.applianceSubTypes));
 
     const existing = await db.service.findMany({
@@ -71,15 +74,17 @@ export async function createServices(adminId: string, raw: unknown): Promise<Res
                         serviceType: v.serviceType,
                         price: v.price,
                         warrantyDurationDays: v.warrantyDurationDays,
+                        durationMinutes: v.durationMinutes,
                         image: image(v.image),
                         desc: v.desc,
                         isActive: v.isActive,
                     },
                     select,
-                })
-            )
+                }),
+            ),
         );
-        for (const s of created) await logAudit({ actorType: "admin", actorId: adminId, action: "service.create", entity: "Service", entityId: s.id, after: s });
+        for (const s of created)
+            await logAudit({ actorType: "admin", actorId: adminId, action: "service.create", entity: "Service", entityId: s.id, after: s });
         return ok(created);
     } catch (error) {
         if (isUniqueError(error)) return fail("duplicate", "This service already exists for that appliance and type");
@@ -92,6 +97,7 @@ export async function updateService(id: string, adminId: string, raw: unknown): 
     if (!parsed.success) return fail("invalid", parsed.error.issues[0].message);
     const v = parsed.data;
 
+    if (!canShowImage(v.image)) return fail("bad_image", IMAGE_ELSEWHERE);
     const before = await getService(id);
     if (!before) return fail("not_found", "Service not found");
 
@@ -104,6 +110,7 @@ export async function updateService(id: string, adminId: string, raw: unknown): 
                 serviceType: v.serviceType,
                 price: v.price,
                 warrantyDurationDays: v.warrantyDurationDays,
+                durationMinutes: v.durationMinutes,
                 image: image(v.image),
                 desc: v.desc,
                 isActive: v.isActive,
@@ -141,9 +148,10 @@ export async function bulkUpdateServices(adminId: string, raw: unknown): Promise
 
     await db.$transaction(
         rows.map((r) => {
-            const data = v.action === "show" ? { isActive: true } : v.action === "hide" ? { isActive: false } : { price: bulkPrice(r.price, v.action, v.value) };
+            const data =
+                v.action === "show" ? { isActive: true } : v.action === "hide" ? { isActive: false } : { price: bulkPrice(r.price, v.action, v.value) };
             return db.service.update({ where: { id: r.id }, data });
-        })
+        }),
     );
     await logAudit({
         actorType: "admin",

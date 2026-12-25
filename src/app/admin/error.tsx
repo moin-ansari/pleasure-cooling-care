@@ -1,11 +1,11 @@
 "use client";
 import { useEffect } from "react";
-import * as Sentry from "@sentry/nextjs";
+import { reportError } from "@/lib/reportError";
 import { Button } from "@/components/ui/button";
 
 export default function AdminError({ error, reset }: { error: Error; reset: () => void }) {
   useEffect(() => {
-    Sentry.captureException(error);
+    reportError(error);
   }, [error]);
   return (
     <div className="mx-auto max-w-sm rounded-xl border bg-white p-6 text-center">

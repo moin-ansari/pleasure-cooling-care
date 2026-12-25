@@ -1,0 +1,36 @@
+{
+  "detector": {
+    "ignoreRules": [],
+    "ignoreFiles": [],
+    "ignoreValues": [
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": ["src/app/admin/notifications/page.tsx"],
+        "createdAt": "2026-12-19T04:08:57.053Z",
+        "reason": "Shows the status of a row. Revisit when the admin screens are redesigned."
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": ["src/app/admin/reviews/page.tsx"],
+        "createdAt": "2026-12-19T04:08:57.415Z",
+        "reason": "Shows the status of a row. Revisit when the admin screens are redesigned."
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": ["src/app/admin/warranty/page.tsx"],
+        "createdAt": "2026-12-19T04:08:57.764Z",
+        "reason": "Shows the status of a row. Revisit when the admin screens are redesigned."
+      },
+      {
+        "rule": "side-tab",
+        "value": "*",
+        "files": ["src/components/custom/admin/ui.tsx"],
+        "createdAt": "2026-12-19T04:08:58.136Z",
+        "reason": "Shows the status of a row. Revisit when the admin screens are redesigned."
+      }
+    ]
+  }
+}

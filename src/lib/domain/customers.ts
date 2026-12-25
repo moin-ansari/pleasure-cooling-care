@@ -6,6 +6,7 @@ import { istDateString } from "@/lib/time";
 import { bookingWhere, isOwner, storeOnlyWhere, type AdminScope } from "@/lib/scope";
 import type { ApplianceCategoryValue } from "@/constants/appliances";
 import type { BookingStatusValue } from "@/constants/booking";
+import { BlockInputSchema } from "@/schema/customer";
 import { fail, ok, type Result } from "./result";
 
 // Customers have no account. A customer is simply a mobile number that has made bookings.
@@ -13,7 +14,7 @@ import { fail, ok, type Result } from "./result";
 const PAGE_SIZE = 20;
 const num = (v: number | null | undefined) => v ?? 0;
 
-export interface CustomerListItem {
+interface CustomerListItem {
     mobile: string;
     name: string;
     bookings: number;
@@ -54,7 +55,13 @@ export async function listCustomers(scope: AdminScope, options: { q?: string; pa
 
     const mobiles = groups.map((g) => g.mobile);
     const [latest, blocked] = await Promise.all([
-        mobiles.length ? db.booking.findMany({ where: { mobile: { in: mobiles }, ...storeOnlyWhere(scope) }, orderBy: { createdAt: "desc" }, select: { mobile: true, customerName: true } }) : [],
+        mobiles.length
+            ? db.booking.findMany({
+                  where: { mobile: { in: mobiles }, ...storeOnlyWhere(scope) },
+                  orderBy: { createdAt: "desc" },
+                  select: { mobile: true, customerName: true },
+              })
+            : [],
         mobiles.length ? db.blockedPhone.findMany({ where: { mobile: { in: mobiles } }, select: { mobile: true } }) : [],
     ]);
     const nameOf = new Map<string, string>();
@@ -76,7 +83,7 @@ export async function listCustomers(scope: AdminScope, options: { q?: string; pa
     };
 }
 
-export interface CustomerBooking {
+interface CustomerBooking {
     id: string;
     bookingRef: string;
     status: BookingStatusValue;
@@ -112,7 +119,12 @@ export async function getCustomer(scope: AdminScope, rawMobile: string): Promise
     const rows = await db.booking.findMany({
         where: { mobile, ...storeOnlyWhere(scope) },
         orderBy: { createdAt: "desc" },
-        include: { serviceArea: { select: { district: true } }, technician: { select: { name: true } }, review: { select: { rating: true } }, _count: { select: { claimsAgainst: true } } },
+        include: {
+            serviceArea: { select: { district: true } },
+            technician: { select: { name: true } },
+            review: { select: { rating: true } },
+            _count: { select: { claimsAgainst: true } },
+        },
     });
     if (rows.length === 0) return null;
 
@@ -165,7 +177,13 @@ export interface BlockedItem {
 export async function listBlocked(scope: AdminScope): Promise<Result<BlockedItem[]>> {
     if (!isOwner(scope)) return fail("forbidden", "Only the owner can do this");
     const rows = await db.blockedPhone.findMany({ orderBy: { createdAt: "desc" } });
-    const names = rows.length ? await db.booking.findMany({ where: { mobile: { in: rows.map((r) => r.mobile) } }, orderBy: { createdAt: "desc" }, select: { mobile: true, customerName: true } }) : [];
+    const names = rows.length
+        ? await db.booking.findMany({
+              where: { mobile: { in: rows.map((r) => r.mobile) } },
+              orderBy: { createdAt: "desc" },
+              select: { mobile: true, customerName: true },
+          })
+        : [];
     const nameOf = new Map<string, string>();
     for (const b of names) if (!nameOf.has(b.mobile)) nameOf.set(b.mobile, b.customerName);
     return ok(rows.map((r) => ({ id: r.id, mobile: r.mobile, reason: r.reason, createdAt: r.createdAt.toISOString(), name: nameOf.get(r.mobile) ?? null })));
@@ -176,12 +194,19 @@ export async function blockCustomer(scope: AdminScope, rawMobile: string, reason
     if (!isOwner(scope)) return fail("forbidden", "Only the owner can do this");
     const mobile = normalizeIndianMobile(rawMobile);
     if (!/^[6-9]\d{9}$/.test(mobile)) return fail("invalid", "Enter a valid 10 digit mobile number");
-    const why = String(reason ?? "").trim();
-    if (why.length < 3) return fail("invalid", "Tell us why you are blocking this number");
-    if (why.length > 200) return fail("invalid", "Keep the reason under 200 characters");
+    const parsed = BlockInputSchema.safeParse({ reason: reason ?? "" });
+    if (!parsed.success) return fail("invalid", parsed.error.issues[0].message);
+    const why = parsed.data.reason;
 
     await db.blockedPhone.upsert({ where: { mobile }, update: { reason: why }, create: { mobile, reason: why } });
-    await logAudit({ actorType: "admin", actorId: scope.adminId, action: "customer.block", entity: "BlockedPhone", entityId: mobile, after: { mobile, reason: why } });
+    await logAudit({
+        actorType: "admin",
+        actorId: scope.adminId,
+        action: "customer.block",
+        entity: "BlockedPhone",
+        entityId: mobile,
+        after: { mobile, reason: why },
+    });
     return ok(null);
 }
 
@@ -191,6 +216,13 @@ export async function unblockCustomer(scope: AdminScope, rawMobile: string): Pro
     const existing = await db.blockedPhone.findUnique({ where: { mobile } });
     if (!existing) return fail("not_found", "That number is not blocked");
     await db.blockedPhone.delete({ where: { mobile } });
-    await logAudit({ actorType: "admin", actorId: scope.adminId, action: "customer.unblock", entity: "BlockedPhone", entityId: mobile, before: { mobile, reason: existing.reason } });
+    await logAudit({
+        actorType: "admin",
+        actorId: scope.adminId,
+        action: "customer.unblock",
+        entity: "BlockedPhone",
+        entityId: mobile,
+        before: { mobile, reason: existing.reason },
+    });
     return ok(null);
 }

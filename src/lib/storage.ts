@@ -13,7 +13,12 @@ const EXTENSIONS: Record<string, string> = { "image/jpeg": "jpg", "image/png": "
 export function sniffImageType(bytes: Uint8Array): string | null {
     if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "image/jpeg";
     if (bytes.length > 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) return "image/png";
-    if (bytes.length > 12 && String.fromCharCode(...Array.from(bytes.slice(0, 4))) === "RIFF" && String.fromCharCode(...Array.from(bytes.slice(8, 12))) === "WEBP") return "image/webp";
+    if (
+        bytes.length > 12 &&
+        String.fromCharCode(...Array.from(bytes.slice(0, 4))) === "RIFF" &&
+        String.fromCharCode(...Array.from(bytes.slice(8, 12))) === "WEBP"
+    )
+        return "image/webp";
     return null;
 }
 
@@ -23,7 +28,14 @@ const supabaseConfig = () => {
     return url && key ? { url, key, bucket: process.env.SUPABASE_BUCKET?.trim() || "pcc-public" } : null;
 };
 
-export const storageMode = (): "supabase" | "local" | "none" => (supabaseConfig() ? "supabase" : process.env.NODE_ENV !== "production" ? "local" : "none");
+// The site only shows pictures from its own address or its own storage. A link to any other website would show up broken.
+export function canShowImage(address: string): boolean {
+    if (address === "") return true;
+    if (address.startsWith("/")) return !address.startsWith("//");
+    const supabase = supabaseConfig();
+    return !!supabase && address.startsWith(`${supabase.url}/storage/v1/object/public/`);
+}
+export const IMAGE_ELSEWHERE = "Pictures from other websites cannot be shown. Upload the picture instead.";
 
 // Stores a public image and returns the address to save. Uses Supabase Storage when configured. While developing on a
 // computer it falls back to public/uploads. On the live site without Supabase it refuses, because that disk is temporary.
@@ -40,7 +52,7 @@ export async function saveImage(bytes: Uint8Array, folder: ImageFolder): Promise
         const res = await fetch(`${supabase.url}/storage/v1/object/${supabase.bucket}/${key}`, {
             method: "POST",
             headers: { Authorization: `Bearer ${supabase.key}`, "Content-Type": type, "x-upsert": "false" },
-            body: bytes,
+            body: bytes as BodyInit,
         });
         if (!res.ok) {
             console.error("supabase upload failed", res.status, await res.text().catch(() => ""));
@@ -80,7 +92,7 @@ export async function saveIdProof(bytes: Uint8Array): Promise<Result<{ key: stri
         const res = await fetch(`${supabase.url}/storage/v1/object/${privateBucket()}/${key}`, {
             method: "POST",
             headers: { Authorization: `Bearer ${supabase.key}`, "Content-Type": type, "x-upsert": "false" },
-            body: bytes,
+            body: bytes as BodyInit,
         });
         if (!res.ok) {
             console.error("supabase private upload failed", res.status, await res.text().catch(() => ""));
@@ -122,7 +134,10 @@ export async function deleteIdProof(key: string): Promise<void> {
     try {
         const supabase = supabaseConfig();
         if (supabase) {
-            await fetch(`${supabase.url}/storage/v1/object/${privateBucket()}/${key}`, { method: "DELETE", headers: { Authorization: `Bearer ${supabase.key}` } });
+            await fetch(`${supabase.url}/storage/v1/object/${privateBucket()}/${key}`, {
+                method: "DELETE",
+                headers: { Authorization: `Bearer ${supabase.key}` },
+            });
         } else {
             const { unlink } = await import("fs/promises");
             await unlink(path.join(process.cwd(), "private-uploads", key));

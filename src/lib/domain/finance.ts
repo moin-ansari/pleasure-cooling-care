@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
 import { istDateString, istDateToUtc } from "@/lib/time";
-import { round2, splitCommission, type CommissionTerms } from "@/lib/money";
+import { type CommissionTerms, round2, rupees, splitCommission } from "@/lib/money";
 import { monthRange, type DateRange } from "@/lib/dateRange";
 import { bookingWhere, canAccessStore, isOwner, storeOnlyWhere, technicianWhere, type AdminScope } from "@/lib/scope";
 import { AmountsCorrectionSchema, ExpenseInputSchema, SettlementInputSchema } from "@/schema/finance";
@@ -14,13 +14,13 @@ const num = (d: Prisma.Decimal | null | undefined): number => (d ? Number(d) : 0
 const between = (range: DateRange) => (range.start && range.end ? { gte: range.start, lt: range.end } : undefined);
 
 export function commissionNote(laborAmount: number, terms: CommissionTerms): string {
-    const flat = terms.flatAmount > 0 ? ` + ₹${terms.flatAmount} flat` : "";
-    return `${terms.ratePercent}% of ₹${laborAmount}${flat}`;
+    const flat = terms.flatAmount > 0 ? ` + ${rupees(terms.flatAmount)} flat` : "";
+    return `${terms.ratePercent}% of ${rupees(laborAmount)}${flat}`;
 }
 
 // ---------- technician ledger (what a technician owes their store) ----------
 
-export interface LedgerItem {
+interface LedgerItem {
     id: string;
     createdAt: string;
     type: "COMMISSION_OWED" | "OFFICE_PAYMENT" | "PAYOUT" | "ADJUSTMENT";
@@ -70,7 +70,7 @@ export async function getTechnicianLedger(scope: AdminScope, technicianId: strin
             amount: num(r.amount),
             note: r.note,
             bookingId: r.bookingId,
-            bookingRef: r.bookingId ? refOf.get(r.bookingId) ?? null : null,
+            bookingRef: r.bookingId ? (refOf.get(r.bookingId) ?? null) : null,
         })),
         page: safePage,
         pageCount: Math.max(1, Math.ceil(total / LEDGER_PAGE)),
@@ -93,7 +93,14 @@ export async function recordLedgerEntry(scope: AdminScope, technicianId: string,
     const entry = await db.ledgerEntry.create({
         data: { technicianId, storeId: technician.storeId, type: kind, amount: signed.toFixed(2), note: note || null },
     });
-    await logAudit({ actorType: "admin", actorId: scope.adminId, action: `ledger.${kind.toLowerCase()}`, entity: "LedgerEntry", entityId: entry.id, after: { technicianId, amount: signed, note: note ?? null } });
+    await logAudit({
+        actorType: "admin",
+        actorId: scope.adminId,
+        action: `ledger.${kind.toLowerCase()}`,
+        entity: "LedgerEntry",
+        entityId: entry.id,
+        after: { technicianId, amount: signed, note: note ?? null },
+    });
 
     return ok({ balance: await getTechnicianBalance(technicianId) });
 }
@@ -103,7 +110,15 @@ export async function recordLedgerEntry(scope: AdminScope, technicianId: string,
 export interface StoreLedger {
     store: { id: string; name: string; isMain: boolean };
     balance: number;
-    items: { id: string; createdAt: string; type: "OWNER_SHARE_OWED" | "STORE_PAYMENT" | "ADJUSTMENT"; amount: number; note: string | null; bookingId: string | null; bookingRef: string | null }[];
+    items: {
+        id: string;
+        createdAt: string;
+        type: "OWNER_SHARE_OWED" | "STORE_PAYMENT" | "ADJUSTMENT";
+        amount: number;
+        note: string | null;
+        bookingId: string | null;
+        bookingRef: string | null;
+    }[];
     page: number;
     pageCount: number;
 }
@@ -126,7 +141,15 @@ export async function getStoreLedger(scope: AdminScope, storeId: string, page = 
     return {
         store,
         balance: round2(num(sum._sum.amount)),
-        items: rows.map((r) => ({ id: r.id, createdAt: r.createdAt.toISOString(), type: r.type, amount: num(r.amount), note: r.note, bookingId: r.bookingId, bookingRef: r.bookingId ? refOf.get(r.bookingId) ?? null : null })),
+        items: rows.map((r) => ({
+            id: r.id,
+            createdAt: r.createdAt.toISOString(),
+            type: r.type,
+            amount: num(r.amount),
+            note: r.note,
+            bookingId: r.bookingId,
+            bookingRef: r.bookingId ? (refOf.get(r.bookingId) ?? null) : null,
+        })),
         page: safePage,
         pageCount: Math.max(1, Math.ceil(total / LEDGER_PAGE)),
     };
@@ -147,8 +170,17 @@ export async function recordStorePayment(scope: AdminScope, storeId: string, raw
     if (store.isMain) return fail("invalid", "Your own store has no balance with you");
 
     const signed = kind === "PAYMENT" ? -amount : amount;
-    const entry = await db.storeLedgerEntry.create({ data: { storeId, type: kind === "PAYMENT" ? "STORE_PAYMENT" : "ADJUSTMENT", amount: signed.toFixed(2), note: note || null } });
-    await logAudit({ actorType: "admin", actorId: scope.adminId, action: `storeLedger.${kind.toLowerCase()}`, entity: "StoreLedgerEntry", entityId: entry.id, after: { storeId, amount: signed, note: note ?? null } });
+    const entry = await db.storeLedgerEntry.create({
+        data: { storeId, type: kind === "PAYMENT" ? "STORE_PAYMENT" : "ADJUSTMENT", amount: signed.toFixed(2), note: note || null },
+    });
+    await logAudit({
+        actorType: "admin",
+        actorId: scope.adminId,
+        action: `storeLedger.${kind.toLowerCase()}`,
+        entity: "StoreLedgerEntry",
+        entityId: entry.id,
+        after: { storeId, amount: signed, note: note ?? null },
+    });
 
     const sum = await db.storeLedgerEntry.aggregate({ _sum: { amount: true }, where: { storeId } });
     return ok({ balance: round2(num(sum._sum.amount)) });
@@ -177,9 +209,6 @@ export async function correctCompletedAmounts(scope: AdminScope, bookingId: stri
     const split = splitCommission(laborAmount, terms);
 
     const change = await db.$transaction(async (tx) => {
-        const posted = await tx.ledgerEntry.aggregate({ _sum: { amount: true }, where: { bookingId, type: { in: ["COMMISSION_OWED", "ADJUSTMENT"] } } });
-        const difference = round2(split.technicianOwes - num(posted._sum.amount));
-
         await tx.booking.update({
             where: { id: bookingId },
             data: {
@@ -191,19 +220,38 @@ export async function correctCompletedAmounts(scope: AdminScope, bookingId: stri
                 ownerRateApplied: terms.ownerRatePercent.toFixed(2),
             },
         });
+        // Added up after the update above has locked the booking, so two corrections at once cannot both post a difference.
+        const posted = await tx.ledgerEntry.aggregate({ _sum: { amount: true }, where: { bookingId, type: { in: ["COMMISSION_OWED", "ADJUSTMENT"] } } });
+        const difference = round2(split.technicianOwes - num(posted._sum.amount));
         if (difference !== 0 && booking.technicianId) {
             await tx.ledgerEntry.create({
-                data: { technicianId: booking.technicianId, storeId: booking.storeId, bookingId, type: "ADJUSTMENT", amount: difference.toFixed(2), note: `Amounts corrected on ${booking.bookingRef}: ${note}` },
+                data: {
+                    technicianId: booking.technicianId,
+                    storeId: booking.storeId,
+                    bookingId,
+                    type: "ADJUSTMENT",
+                    amount: difference.toFixed(2),
+                    note: `Amounts corrected on ${booking.bookingRef}: ${note}`,
+                },
             });
         }
 
         // The owner's share follows the same correction, for a co-admin's store.
         if (!current.isMain) {
-            const ownerPosted = await tx.storeLedgerEntry.aggregate({ _sum: { amount: true }, where: { bookingId, type: { in: ["OWNER_SHARE_OWED", "ADJUSTMENT"] } } });
+            const ownerPosted = await tx.storeLedgerEntry.aggregate({
+                _sum: { amount: true },
+                where: { bookingId, type: { in: ["OWNER_SHARE_OWED", "ADJUSTMENT"] } },
+            });
             const ownerDifference = round2(split.ownerShare - num(ownerPosted._sum.amount));
             if (ownerDifference !== 0) {
                 await tx.storeLedgerEntry.create({
-                    data: { storeId: booking.storeId, bookingId, type: "ADJUSTMENT", amount: ownerDifference.toFixed(2), note: `Amounts corrected on ${booking.bookingRef}: ${note}` },
+                    data: {
+                        storeId: booking.storeId,
+                        bookingId,
+                        type: "ADJUSTMENT",
+                        amount: ownerDifference.toFixed(2),
+                        note: `Amounts corrected on ${booking.bookingRef}: ${note}`,
+                    },
                 });
             }
         }
@@ -215,7 +263,7 @@ export async function correctCompletedAmounts(scope: AdminScope, bookingId: stri
                 toStatus: "COMPLETED",
                 changedByType: "admin",
                 changedById: scope.adminId,
-                note: `Amounts corrected (service ₹${booking.laborAmount} to ₹${laborAmount}, parts ₹${booking.partsAmount} to ₹${partsAmount}, collected ₹${booking.amountCollected ?? 0} to ₹${amountCollected}): ${note}`,
+                note: `Amounts corrected (service ${rupees(booking.laborAmount)} to ${rupees(laborAmount)}, parts ${rupees(booking.partsAmount)} to ${rupees(partsAmount)}, collected ${rupees(booking.amountCollected ?? 0)} to ${rupees(amountCollected)}): ${note}`,
             },
         });
         return difference;
@@ -237,7 +285,7 @@ export async function correctCompletedAmounts(scope: AdminScope, bookingId: stri
 // ---------- expenses ----------
 // The owner's own costs (ads, salaries, store management) have no store. A co-admin's costs belong to their store.
 
-export interface ExpenseItem {
+interface ExpenseItem {
     id: string;
     date: string;
     category: string;
@@ -334,7 +382,14 @@ export async function createExpense(scope: AdminScope, raw: unknown): Promise<Re
     const data = await expenseData(scope, raw);
     if (!data.ok) return data;
     const expense = await db.expense.create({ data: data.data });
-    await logAudit({ actorType: "admin", actorId: scope.adminId, action: "expense.create", entity: "Expense", entityId: expense.id, after: { type: expense.type, category: expense.category, amount: num(expense.amount) } });
+    await logAudit({
+        actorType: "admin",
+        actorId: scope.adminId,
+        action: "expense.create",
+        entity: "Expense",
+        entityId: expense.id,
+        after: { type: expense.type, category: expense.category, amount: num(expense.amount) },
+    });
     return ok({ id: expense.id });
 }
 
@@ -361,13 +416,20 @@ export async function deleteExpense(scope: AdminScope, id: string): Promise<Resu
     const before = await db.expense.findFirst({ where: { id, ...expenseScope(scope) } });
     if (!before) return fail("not_found", "Expense not found");
     await db.expense.delete({ where: { id } });
-    await logAudit({ actorType: "admin", actorId: scope.adminId, action: "expense.delete", entity: "Expense", entityId: id, before: { type: before.type, category: before.category, amount: num(before.amount) } });
+    await logAudit({
+        actorType: "admin",
+        actorId: scope.adminId,
+        action: "expense.delete",
+        entity: "Expense",
+        entityId: id,
+        before: { type: before.type, category: before.category, amount: num(before.amount) },
+    });
     return ok(null);
 }
 
 // ---------- summary ----------
 
-export interface TechnicianFinanceRow {
+interface TechnicianFinanceRow {
     technicianId: string;
     name: string;
     jobs: number;
@@ -377,7 +439,7 @@ export interface TechnicianFinanceRow {
     balance: number;
 }
 
-export interface StoreFinanceRow {
+interface StoreFinanceRow {
     storeId: string;
     name: string;
     isMain: boolean;
@@ -418,25 +480,66 @@ export async function getFinanceSummary(scope: AdminScope, range: DateRange): Pr
     // A city picked in the switcher limits money entries to that city's bookings.
     let cityBookingIds: string[] | null = null;
     if (scope.cityId) {
-        cityBookingIds = (await db.booking.findMany({ where: { serviceAreaId: scope.cityId, ...(scope.storeIds ? { storeId: { in: scope.storeIds } } : {}) }, select: { id: true } })).map((b) => b.id);
+        cityBookingIds = (
+            await db.booking.findMany({
+                where: { serviceAreaId: scope.cityId, ...(scope.storeIds ? { storeId: { in: scope.storeIds } } : {}) },
+                select: { id: true },
+            })
+        ).map((b) => b.id);
     }
     const ledgerWhere: Prisma.LedgerEntryWhereInput = { ...storeOnlyWhere(scope), ...(cityBookingIds ? { bookingId: { in: cityBookingIds } } : {}) };
     const storeLedgerWhere: Prisma.StoreLedgerEntryWhereInput = { ...storeOnlyWhere(scope), ...(cityBookingIds ? { bookingId: { in: cityBookingIds } } : {}) };
     const commissionTypes = { in: ["COMMISSION_OWED", "ADJUSTMENT"] as ("COMMISSION_OWED" | "ADJUSTMENT")[] };
 
-    const [sales, commissionByStore, ownerShareByStore, expenseGroups, adBookings, allBookings, outstanding, perTechnician, ledgerByTechnician, balances, technicians, stores, storeBalances, jobsByStore] = await Promise.all([
-        db.booking.aggregate({ _sum: { amountCollected: true, laborAmount: true, partsAmount: true }, _count: { _all: true }, where: { ...bWhere, status: "COMPLETED", completedAt } }),
+    const [
+        sales,
+        commissionByStore,
+        ownerShareByStore,
+        expenseGroups,
+        adBookings,
+        allBookings,
+        outstanding,
+        perTechnician,
+        ledgerByTechnician,
+        balances,
+        technicians,
+        stores,
+        storeBalances,
+        jobsByStore,
+    ] = await Promise.all([
+        db.booking.aggregate({
+            _sum: { amountCollected: true, laborAmount: true, partsAmount: true },
+            _count: { _all: true },
+            where: { ...bWhere, status: "COMPLETED", completedAt },
+        }),
         db.ledgerEntry.groupBy({ by: ["storeId"], where: { ...ledgerWhere, type: commissionTypes, createdAt }, _sum: { amount: true } }),
-        db.storeLedgerEntry.groupBy({ by: ["storeId"], where: { ...storeLedgerWhere, type: { in: ["OWNER_SHARE_OWED", "ADJUSTMENT"] }, createdAt }, _sum: { amount: true } }),
-        db.expense.groupBy({ by: ["type"], where: { ...(scope.storeIds ? { storeId: { in: scope.storeIds } } : { storeId: null }), date: between(range) }, _sum: { amount: true } }),
+        db.storeLedgerEntry.groupBy({
+            by: ["storeId"],
+            where: { ...storeLedgerWhere, type: { in: ["OWNER_SHARE_OWED", "ADJUSTMENT"] }, createdAt },
+            _sum: { amount: true },
+        }),
+        db.expense.groupBy({
+            by: ["type"],
+            where: { ...(scope.storeIds ? { storeId: { in: scope.storeIds } } : { storeId: null }), date: between(range) },
+            _sum: { amount: true },
+        }),
         db.booking.count({ where: { ...bWhere, utmSource: { not: null }, createdAt } }),
         db.booking.count({ where: { ...bWhere, createdAt } }),
         db.ledgerEntry.aggregate({ _sum: { amount: true }, where: ledgerWhere }),
-        db.booking.groupBy({ by: ["technicianId"], where: { ...bWhere, status: "COMPLETED", technicianId: { not: null }, completedAt }, _sum: { amountCollected: true, laborAmount: true }, _count: { _all: true } }),
+        db.booking.groupBy({
+            by: ["technicianId"],
+            where: { ...bWhere, status: "COMPLETED", technicianId: { not: null }, completedAt },
+            _sum: { amountCollected: true, laborAmount: true },
+            _count: { _all: true },
+        }),
         db.ledgerEntry.groupBy({ by: ["technicianId"], where: { ...ledgerWhere, type: commissionTypes, createdAt }, _sum: { amount: true } }),
         db.ledgerEntry.groupBy({ by: ["technicianId"], where: ledgerWhere, _sum: { amount: true } }),
         db.technician.findMany({ where: tWhere, select: { id: true, name: true }, orderBy: { name: "asc" } }),
-        db.store.findMany({ where: scope.storeIds ? { id: { in: scope.storeIds } } : {}, select: { id: true, name: true, isMain: true }, orderBy: [{ isMain: "desc" }, { name: "asc" }] }),
+        db.store.findMany({
+            where: scope.storeIds ? { id: { in: scope.storeIds } } : {},
+            select: { id: true, name: true, isMain: true },
+            orderBy: [{ isMain: "desc" }, { name: "asc" }],
+        }),
         db.storeLedgerEntry.groupBy({ by: ["storeId"], where: storeOnlyWhere(scope), _sum: { amount: true } }),
         db.booking.groupBy({ by: ["storeId"], where: { ...bWhere, status: "COMPLETED", completedAt }, _count: { _all: true } }),
     ]);
@@ -454,7 +557,16 @@ export async function getFinanceSummary(scope: AdminScope, range: DateRange): Pr
         const commission = round2(commissionOf.get(s.id) ?? 0);
         // In the owner's own store the owner receives the whole commission. Elsewhere it is the store ledger's share.
         const ownerShare = s.isMain ? commission : round2(ownerShareOf.get(s.id) ?? 0);
-        return { storeId: s.id, name: s.name, isMain: s.isMain, jobs: jobsOf.get(s.id) ?? 0, commission, ownerShare, storeKeeps: round2(commission - ownerShare), owesOwner: s.isMain ? 0 : round2(owesOf.get(s.id) ?? 0) };
+        return {
+            storeId: s.id,
+            name: s.name,
+            isMain: s.isMain,
+            jobs: jobsOf.get(s.id) ?? 0,
+            commission,
+            ownerShare,
+            storeKeeps: round2(commission - ownerShare),
+            owesOwner: s.isMain ? 0 : round2(owesOf.get(s.id) ?? 0),
+        };
     });
 
     const commissionEarned = round2(storeRows.reduce((n, r) => n + r.commission, 0));
@@ -515,7 +627,11 @@ export async function getTechnicianEarnings(technicianId: string, month: string)
         }),
         getTechnicianBalance(technicianId),
         // Job corrections are folded into that job's commission above, so only payments and manual adjustments are listed here.
-        db.ledgerEntry.findMany({ where: { technicianId, OR: [{ type: { in: ["OFFICE_PAYMENT", "PAYOUT"] } }, { type: "ADJUSTMENT", bookingId: null }] }, orderBy: { createdAt: "desc" }, take: 10 }),
+        db.ledgerEntry.findMany({
+            where: { technicianId, OR: [{ type: { in: ["OFFICE_PAYMENT", "PAYOUT"] } }, { type: "ADJUSTMENT", bookingId: null }] },
+            orderBy: { createdAt: "desc" },
+            take: 10,
+        }),
     ]);
 
     const commissions = bookings.length

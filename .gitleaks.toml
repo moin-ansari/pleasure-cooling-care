@@ -1,0 +1,15 @@
+# gitleaks' own rules, plus one they lack: a database address with the password inside it.
+[extend]
+useDefault = true
+
+[[rules]]
+id = "database-address-with-password"
+description = "Database address with its password"
+regex = '''(?i)\b(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|redis)://[^:\s/"'@]+:([^@\s"']{4,})@[a-z0-9.-]+'''
+secretGroup = 1
+keywords = ["mongodb", "postgres", "mysql", "redis"]
+
+# Examples and throwaway databases on this computer, and values filled in by a script.
+[[rules.allowlists]]
+regexTarget = "match"
+regexes = ['''@(localhost|127\.0\.0\.1)''', '''\$\{?[A-Za-z_]''', '''(?i):(password|\[?your[-_a-z]*\]?|<[^>]*>|x+)@''']

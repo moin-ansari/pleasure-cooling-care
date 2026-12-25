@@ -1,0 +1,4 @@
+# The first version of this app saved its .env file, with the address and password of an old MongoDB database, on 2024-04-13.
+# The app no longer uses that database. Nobody can take it out of copies people already have, so that database must be
+# deleted or its password changed. Status on 2026-12-19: not yet confirmed by the owner.
+998dd5f0103e67ba23294a1575ab594fb3819fa5:.env:database-address-with-password:1

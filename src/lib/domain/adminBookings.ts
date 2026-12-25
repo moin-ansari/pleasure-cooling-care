@@ -2,19 +2,14 @@ import type { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
 import { addDaysToDateString, dbDay, formatIst, istDateString, istDateToUtc, istLocalToUtc, slotToMinutes } from "@/lib/time";
-import {
-    BOOKING_GROUP_STATUSES,
-    OPEN_STATUSES,
-    UNASSIGNED_ALERT_MINUTES,
-    type BookingGroup,
-    type BookingStatusValue,
-} from "@/constants/booking";
+import { BOOKING_GROUP_STATUSES, OPEN_STATUSES, UNASSIGNED_ALERT_MINUTES, type BookingGroup, type BookingStatusValue } from "@/constants/booking";
 import type { ApplianceCategoryValue, CategoryFilter } from "@/constants/appliances";
 import { AssignInputSchema, BookingEditSchema, CancelInputSchema, NoteInputSchema, PriceInputSchema } from "@/schema/adminBooking";
 import { bookingWhere, canAccessStore, storeOnlyWhere, technicianWhere, type AdminScope } from "@/lib/scope";
 import { createBooking } from "./bookings";
 import { notifyAssigned, notifyCancelled, notifyPriceChanged } from "./notifications";
 import { fail, ok, type Result } from "./result";
+import { rupees } from "@/lib/money";
 
 const PAGE_SIZE = 20;
 
@@ -130,7 +125,9 @@ export async function listBookings(
         // Earliest visit first. Time slots are text, so the order within a day is fixed here.
         items: rows
             .map(toListItem)
-            .sort((x, y) => (group === "completed" || group === "cancelled" ? 0 : x.date.localeCompare(y.date) || slotToMinutes(x.time) - slotToMinutes(y.time))),
+            .sort((x, y) =>
+                group === "completed" || group === "cancelled" ? 0 : x.date.localeCompare(y.date) || slotToMinutes(x.time) - slotToMinutes(y.time),
+            ),
         counts: {
             new: sum(BOOKING_GROUP_STATUSES.new),
             active: sum(BOOKING_GROUP_STATUSES.active),
@@ -150,7 +147,7 @@ export async function listBookings(
     };
 }
 
-export interface HistoryEntry {
+interface HistoryEntry {
     id: string;
     fromStatus: BookingStatusValue | null;
     toStatus: BookingStatusValue;
@@ -179,6 +176,8 @@ export interface AdminBookingDetail extends AdminBookingListItem {
     reassignReason: string | null;
     cancelReason: string | null;
     technicianNotes: string | null;
+    problem: string | null;
+    repairDeclined: boolean;
     utmSource: string | null;
     utmCampaign: string | null;
     history: HistoryEntry[];
@@ -212,8 +211,8 @@ export async function getBookingDetail(scope: AdminScope, id: string): Promise<A
     const adminEmail = new Map(admins.map((a) => [a.id, a.email]));
 
     const actorOf = (type: string, actorId: string | null) => {
-        if (type === "technician") return actorId ? technicianName.get(actorId) ?? "Technician" : "Technician";
-        if (type === "admin") return actorId ? adminEmail.get(actorId) ?? "Admin" : "Admin";
+        if (type === "technician") return actorId ? (technicianName.get(actorId) ?? "Technician") : "Technician";
+        if (type === "admin") return actorId ? (adminEmail.get(actorId) ?? "Admin") : "Admin";
         if (type === "customer") return "Customer";
         return "System";
     };
@@ -244,6 +243,8 @@ export async function getBookingDetail(scope: AdminScope, id: string): Promise<A
         reassignReason: b.reassignRequestedAt ? b.reassignReason : null,
         cancelReason: b.cancelReason,
         technicianNotes: b.technicianNotes,
+        problem: b.problem,
+        repairDeclined: b.repairDeclined,
         utmSource: b.utmSource,
         utmCampaign: b.utmCampaign,
         history: b.statusHistory.map((h) => ({
@@ -291,7 +292,10 @@ export async function listAssignableTechnicians(scope: AdminScope, bookingId: st
 
     const [technicians, openJobs, sameDay, offToday] = await Promise.all([
         // A co-admin can only pick from their own store's technicians. The owner can pick anyone.
-        db.technician.findMany({ where: { isActive: true, ...storeOnlyWhere(scope) }, include: { serviceAreas: { select: { id: true } }, store: { select: { name: true } } } }),
+        db.technician.findMany({
+            where: { isActive: true, ...storeOnlyWhere(scope) },
+            include: { serviceAreas: { select: { id: true } }, store: { select: { name: true } } },
+        }),
         db.booking.groupBy({
             by: ["technicianId"],
             where: { technicianId: { not: null }, status: { in: OPEN_STATUSES } },
@@ -341,11 +345,17 @@ export async function assignBooking(scope: AdminScope, bookingId: string, raw: u
     }
 
     const adminId = scope.adminId;
-    const booking = await db.booking.findFirst({ where: { id: bookingId, ...storeOnlyWhere(scope) }, include: { technician: { select: { id: true, name: true } } } });
+    const booking = await db.booking.findFirst({
+        where: { id: bookingId, ...storeOnlyWhere(scope) },
+        include: { technician: { select: { id: true, name: true } } },
+    });
     if (!booking) return fail("not_found", "Booking not found");
     if (!OPEN_STATUSES.includes(booking.status)) return fail("closed", "This booking is already closed");
 
-    const technician = await db.technician.findUnique({ where: { id: parsed.data.technicianId }, select: { id: true, name: true, isActive: true, storeId: true, store: { select: { name: true } } } });
+    const technician = await db.technician.findUnique({
+        where: { id: parsed.data.technicianId },
+        select: { id: true, name: true, isActive: true, storeId: true, store: { select: { name: true } } },
+    });
     // A co-admin cannot reach another store's technician. The technician simply does not exist for them.
     if (!technician || !canAccessStore(scope, technician.storeId)) return fail("technician_unavailable", "That technician is not available");
     if (!technician.isActive) return fail("technician_unavailable", "That technician is not active");
@@ -363,10 +373,10 @@ export async function assignBooking(scope: AdminScope, bookingId: string, raw: u
     const note = movesStore
         ? `Assigned to ${technician.name} of ${technician.store.name}, arrival ${formatIst(arrival)}. The booking now belongs to ${technician.store.name}.`
         : sameTechnician
-        ? `Arrival time set to ${formatIst(arrival)}`
-        : booking.technician
-          ? `Reassigned from ${booking.technician.name} to ${technician.name}, arrival ${formatIst(arrival)}`
-          : `Assigned to ${technician.name}, arrival ${formatIst(arrival)}`;
+          ? `Arrival time set to ${formatIst(arrival)}`
+          : booking.technician
+            ? `Reassigned from ${booking.technician.name} to ${technician.name}, arrival ${formatIst(arrival)}`
+            : `Assigned to ${technician.name}, arrival ${formatIst(arrival)}`;
 
     const changed = await db.$transaction(async (tx) => {
         // A job someone already started goes back to Confirmed for the new technician.
@@ -451,7 +461,7 @@ export async function updateBookingPrice(scope: AdminScope, bookingId: string, r
     if (!OPEN_STATUSES.includes(booking.status)) return fail("closed", "The price of a closed booking cannot be changed");
     if (booking.price === parsed.data.price) return ok((await getBookingDetail(scope, bookingId))!);
 
-    const note = `Price changed from ₹${booking.price} to ₹${parsed.data.price}${parsed.data.note ? `: ${parsed.data.note}` : ""}`;
+    const note = `Price changed from ${rupees(booking.price)} to ${rupees(parsed.data.price)}${parsed.data.note ? `: ${parsed.data.note}` : ""}`;
     const changed = await db.$transaction(async (tx) => {
         const result = await tx.booking.updateMany({
             where: { id: bookingId, status: booking.status },
@@ -508,7 +518,8 @@ export async function editBookingDetails(scope: AdminScope, bookingId: string, r
 
     if (d.date !== undefined && d.time !== undefined) {
         // The customer was already promised a confirmed time, so only unconfirmed bookings can move.
-        if (booking.status !== "NEW") return fail("already_confirmed", "This visit is already confirmed. Change the arrival time when you assign the technician.");
+        if (booking.status !== "NEW")
+            return fail("already_confirmed", "This visit is already confirmed. Change the arrival time when you assign the technician.");
         const newDate = istDateToUtc(d.date);
         if (Number.isNaN(newDate.getTime())) return fail("invalid", "Choose a valid date");
         const dayDiff = (newDate.getTime() - istDateToUtc(istDateString()).getTime()) / 86400000;
@@ -527,7 +538,14 @@ export async function editBookingDetails(scope: AdminScope, bookingId: string, r
         const result = await tx.booking.updateMany({ where: { id: bookingId, status: booking.status }, data: data as Prisma.BookingUncheckedUpdateManyInput });
         if (result.count === 0) return false;
         await tx.bookingStatusHistory.create({
-            data: { bookingId, fromStatus: booking.status, toStatus: booking.status, changedByType: "admin", changedById: scope.adminId, note: `Edited: ${notes.join(", ")}` },
+            data: {
+                bookingId,
+                fromStatus: booking.status,
+                toStatus: booking.status,
+                changedByType: "admin",
+                changedById: scope.adminId,
+                note: `Edited: ${notes.join(", ")}`,
+            },
         });
         return true;
     });
@@ -544,9 +562,24 @@ export async function addBookingNote(scope: AdminScope, bookingId: string, raw: 
     const booking = await db.booking.findFirst({ where: { id: bookingId, ...storeOnlyWhere(scope) }, select: { status: true } });
     if (!booking) return fail("not_found", "Booking not found");
     await db.bookingStatusHistory.create({
-        data: { bookingId, fromStatus: booking.status, toStatus: booking.status, changedByType: "admin", changedById: scope.adminId, note: `Note: ${parsed.data.note}` },
+        data: {
+            bookingId,
+            fromStatus: booking.status,
+            toStatus: booking.status,
+            changedByType: "admin",
+            changedById: scope.adminId,
+            note: `Note: ${parsed.data.note}`,
+        },
     });
-    await logAudit({ actorType: "admin", actorId: scope.adminId, action: "booking.note", entity: "Booking", entityId: bookingId, before: {}, after: { note: parsed.data.note } });
+    await logAudit({
+        actorType: "admin",
+        actorId: scope.adminId,
+        action: "booking.note",
+        entity: "Booking",
+        entityId: bookingId,
+        before: {},
+        after: { note: parsed.data.note },
+    });
     return ok((await getBookingDetail(scope, bookingId))!);
 }
 
@@ -575,7 +608,25 @@ export async function getDashboardStats(scope: AdminScope): Promise<DashboardSta
     const chartStart = istDateToUtc(addDaysToDateString(today, -13));
     const staleBefore = new Date(Date.now() - UNASSIGNED_ALERT_MINUTES * 60000);
 
-    const [statusCounts, newToday, doneToday, collectedToday, doneMonth, collectedMonth, stale, activeTechnicians, busy, recent, delayed, pendingClaims, failedMessages, queueRows, scheduleRows, team, reassignRequests] = await Promise.all([
+    const [
+        statusCounts,
+        newToday,
+        doneToday,
+        collectedToday,
+        doneMonth,
+        collectedMonth,
+        stale,
+        activeTechnicians,
+        busy,
+        recent,
+        delayed,
+        pendingClaims,
+        failedMessages,
+        queueRows,
+        scheduleRows,
+        team,
+        reassignRequests,
+    ] = await Promise.all([
         db.booking.groupBy({ by: ["status"], where: bw, _count: { _all: true } }),
         db.booking.count({ where: { ...bw, createdAt: { gte: dayStart, lt: dayEnd } } }),
         db.booking.count({ where: { ...bw, status: "COMPLETED", completedAt: { gte: dayStart, lt: dayEnd } } }),
@@ -584,13 +635,21 @@ export async function getDashboardStats(scope: AdminScope): Promise<DashboardSta
         db.booking.aggregate({ _sum: { amountCollected: true }, where: { ...bw, status: "COMPLETED", completedAt: { gte: monthStart } } }),
         db.booking.count({ where: { ...bw, status: "NEW", createdAt: { lt: staleBefore } } }),
         db.technician.count({ where: { ...tw, isActive: true } }),
-        db.booking.groupBy({ by: ["technicianId"], where: { ...bw, technicianId: { not: null }, status: { in: OPEN_STATUSES }, technician: { isActive: true } } }),
+        db.booking.groupBy({
+            by: ["technicianId"],
+            where: { ...bw, technicianId: { not: null }, status: { in: OPEN_STATUSES }, technician: { isActive: true } },
+        }),
         db.booking.findMany({ where: { ...bw, createdAt: { gte: chartStart } }, select: { createdAt: true } }),
         db.booking.count({ where: { ...bw, status: "DELAYED" } }),
         db.warrantyClaim.count({ where: { status: "PENDING", originalBooking: bw } }),
         db.notificationLog.count({ where: { ...storeOnlyWhere(scope), status: "FAILED", createdAt: { gte: new Date(Date.now() - 3 * 86400000) } } }),
         db.booking.findMany({ where: { ...bw, status: "NEW" }, orderBy: { createdAt: "asc" }, take: 5, include: listInclude }),
-        db.booking.findMany({ where: { ...bw, status: { in: ["CONFIRMED", "ARRIVING", "WORKING", "DELAYED"] } }, orderBy: [{ date: "asc" }], take: 40, include: listInclude }),
+        db.booking.findMany({
+            where: { ...bw, status: { in: ["CONFIRMED", "ARRIVING", "WORKING", "DELAYED"] } },
+            orderBy: [{ date: "asc" }],
+            take: 40,
+            include: listInclude,
+        }),
         db.technician.findMany({
             where: { ...tw, isActive: true },
             orderBy: { name: "asc" },
@@ -642,7 +701,12 @@ export async function createBookingForAdmin(scope: AdminScope, raw: unknown): Pr
     const area = areaId ? await db.serviceArea.findUnique({ where: { id: areaId }, select: { storeId: true } }) : null;
     if (!area || !canAccessStore(scope, area.storeId)) return fail("not_found", "Choose one of your cities");
 
-    const mobile = raw && typeof raw === "object" && "mobile" in raw ? String((raw as { mobile: unknown }).mobile ?? "").replace(/\D/g, "").slice(-10) : "";
+    const mobile =
+        raw && typeof raw === "object" && "mobile" in raw
+            ? String((raw as { mobile: unknown }).mobile ?? "")
+                  .replace(/\D/g, "")
+                  .slice(-10)
+            : "";
     if (mobile && (await db.blockedPhone.findUnique({ where: { mobile } }))) {
         return fail("blocked", "This number is blocked. The owner can unblock it from Customers.");
     }
@@ -652,13 +716,20 @@ export async function createBookingForAdmin(scope: AdminScope, raw: unknown): Pr
 
     const booking = await db.booking.findUnique({ where: { bookingRef: result.data.bookingRef }, select: { id: true } });
     if (!booking) return fail("unknown", "Could not find the new booking");
-    await logAudit({ actorType: "admin", actorId: scope.adminId, action: "booking.createByAdmin", entity: "Booking", entityId: booking.id, after: { bookingRef: result.data.bookingRef } });
+    await logAudit({
+        actorType: "admin",
+        actorId: scope.adminId,
+        action: "booking.createByAdmin",
+        entity: "Booking",
+        entityId: booking.id,
+        after: { bookingRef: result.data.bookingRef },
+    });
     return ok({ id: booking.id, bookingRef: result.data.bookingRef, price: result.data.price });
 }
 
 // ---------- schedule ----------
 
-export interface ScheduleDay {
+interface ScheduleDay {
     date: string;
     count: number;
 }
@@ -679,8 +750,16 @@ export async function getSchedule(scope: AdminScope, requested?: string): Promis
     const last = addDaysToDateString(today, SCHEDULE_DAYS - 2);
 
     const [rows, counts] = await Promise.all([
-        db.booking.findMany({ where: { ...bookingWhere(scope), date: istDateToUtc(date), status: { not: "CANCELLED" } }, include: listInclude, orderBy: { createdAt: "asc" } }),
-        db.booking.groupBy({ by: ["date"], where: { ...bookingWhere(scope), status: { not: "CANCELLED" }, date: { gte: istDateToUtc(first), lte: istDateToUtc(last) } }, _count: { _all: true } }),
+        db.booking.findMany({
+            where: { ...bookingWhere(scope), date: istDateToUtc(date), status: { not: "CANCELLED" } },
+            include: listInclude,
+            orderBy: { createdAt: "asc" },
+        }),
+        db.booking.groupBy({
+            by: ["date"],
+            where: { ...bookingWhere(scope), status: { not: "CANCELLED" }, date: { gte: istDateToUtc(first), lte: istDateToUtc(last) } },
+            _count: { _all: true },
+        }),
     ]);
 
     const countOf = new Map(counts.map((c) => [istDateString(c.date), c._count._all]));

@@ -1,0 +1,200 @@
+[
+  {
+    "category": "REFRIGERATOR",
+    "subType": "Single Door",
+    "serviceType": "Refrigerator Repair",
+    "price": 299,
+    "warrantyDays": 180,
+    "image": "/images/appliances/refrigerator-repair.png",
+    "shown": true,
+    "desc": ["We find the exact fault, from cooling to the door seal", "You know the full cost before we start", "We check the cooling again before we leave"],
+    "minutes": 60
+  },
+  {
+    "category": "REFRIGERATOR",
+    "subType": "Double Door",
+    "serviceType": "Refrigerator Repair",
+    "price": 349,
+    "warrantyDays": 180,
+    "image": "/images/appliances/refrigerator-repair.png",
+    "shown": true,
+    "desc": ["We find the exact fault, from cooling to the door seal", "You know the full cost before we start", "We check the cooling again before we leave"],
+    "minutes": 60
+  },
+  {
+    "category": "REFRIGERATOR",
+    "subType": "Side by Side",
+    "serviceType": "Refrigerator Repair",
+    "price": 449,
+    "warrantyDays": 180,
+    "image": "/images/appliances/refrigerator-repair.png",
+    "shown": false,
+    "desc": ["We find the exact fault, from cooling to the door seal", "You know the full cost before we start", "We check the cooling again before we leave"],
+    "minutes": 60
+  },
+  {
+    "category": "REFRIGERATOR",
+    "subType": "Single Door",
+    "serviceType": "Fridge gas leak fix & refill",
+    "price": 1999,
+    "warrantyDays": 180,
+    "image": "/images/appliances/refrigerator-repair.png",
+    "shown": false,
+    "desc": ["We find and close the leak first", "We fill the right gas for your fridge", "We check the cooling before we leave"],
+    "minutes": 90
+  },
+  {
+    "category": "REFRIGERATOR",
+    "subType": "Double Door",
+    "serviceType": "Fridge gas leak fix & refill",
+    "price": 2299,
+    "warrantyDays": 180,
+    "image": "/images/appliances/refrigerator-repair.png",
+    "shown": false,
+    "desc": ["We find and close the leak first", "We fill the right gas for your fridge", "We check the cooling before we leave"],
+    "minutes": 90
+  },
+  {
+    "category": "REFRIGERATOR",
+    "subType": "Side by Side",
+    "serviceType": "Fridge gas leak fix & refill",
+    "price": 2799,
+    "warrantyDays": 180,
+    "image": "/images/appliances/refrigerator-repair.png",
+    "shown": false,
+    "desc": ["We find and close the leak first", "We fill the right gas for your fridge", "We check the cooling before we leave"],
+    "minutes": 90
+  },
+  {
+    "category": "WASHING_MACHINE",
+    "subType": "Top Load",
+    "serviceType": "Washing Machine Repair",
+    "price": 349,
+    "warrantyDays": 180,
+    "image": "/images/appliances/washing-machine-repair.png",
+    "shown": true,
+    "desc": ["We find the exact fault, from the motor to the drain", "You know the full cost before we start", "We run the machine again before we leave"],
+    "minutes": 60
+  },
+  {
+    "category": "WASHING_MACHINE",
+    "subType": "Front Load",
+    "serviceType": "Washing Machine Repair",
+    "price": 349,
+    "warrantyDays": 180,
+    "image": "/images/appliances/washing-machine-repair.png",
+    "shown": false,
+    "desc": ["We find the exact fault, from the motor to the drain", "You know the full cost before we start", "We run the machine again before we leave"],
+    "minutes": 60
+  },
+  {
+    "category": "WASHING_MACHINE",
+    "subType": "Semi-Automatic",
+    "serviceType": "Washing Machine Repair",
+    "price": 299,
+    "warrantyDays": 180,
+    "image": "/images/appliances/washing-machine-repair.png",
+    "shown": false,
+    "desc": ["We find the exact fault, from the motor to the drain", "You know the full cost before we start", "We run the machine again before we leave"],
+    "minutes": 60
+  },
+  {
+    "category": "WASHING_MACHINE",
+    "subType": "Front Load",
+    "serviceType": "Washing Machine Deep Clean",
+    "price": 899,
+    "warrantyDays": 0,
+    "image": "/images/appliances/washing-machine-clean.png",
+    "shown": true,
+    "desc": ["We clean the drum, filter and detergent box", "We remove scale and bad smell", "We wipe the outside and do a test run"],
+    "minutes": 90
+  },
+  {
+    "category": "WASHING_MACHINE",
+    "subType": "Top Load",
+    "serviceType": "Washing Machine Deep Clean",
+    "price": 699,
+    "warrantyDays": 0,
+    "image": "/images/appliances/washing-machine-clean.png",
+    "shown": false,
+    "desc": ["We clean the drum, filter and detergent box", "We remove scale and bad smell", "We wipe the outside and do a test run"],
+    "minutes": 90
+  },
+  {
+    "category": "WASHING_MACHINE",
+    "subType": "Top Load",
+    "serviceType": "Washing Machine Install",
+    "price": 399,
+    "warrantyDays": 0,
+    "image": "/images/appliances/washing-machine-repair.png",
+    "shown": false,
+    "desc": ["We connect the water and drain pipes", "We level the machine so it does not shake", "We do a test run and show you how to use it"],
+    "minutes": 45
+  },
+  {
+    "category": "WASHING_MACHINE",
+    "subType": "Front Load",
+    "serviceType": "Washing Machine Install",
+    "price": 399,
+    "warrantyDays": 0,
+    "image": "/images/appliances/washing-machine-repair.png",
+    "shown": false,
+    "desc": ["We connect the water and drain pipes", "We level the machine so it does not shake", "We do a test run and show you how to use it"],
+    "minutes": 45
+  },
+  {
+    "category": "WASHING_MACHINE",
+    "subType": "Semi-Automatic",
+    "serviceType": "Washing Machine Install",
+    "price": 399,
+    "warrantyDays": 0,
+    "image": "/images/appliances/washing-machine-repair.png",
+    "shown": false,
+    "desc": ["We connect the water and drain pipes", "We level the machine so it does not shake", "We do a test run and show you how to use it"],
+    "minutes": 45
+  },
+  {
+    "category": "GEYSER",
+    "subType": "Electric",
+    "serviceType": "Geyser Repair",
+    "price": 299,
+    "warrantyDays": 30,
+    "image": "/images/appliances/geyser-repair.jpg",
+    "shown": true,
+    "desc": ["We find the exact fault, from heating to leaks", "You know the full cost before we start", "We check heating and leaks before we leave"],
+    "minutes": 60
+  },
+  {
+    "category": "GEYSER",
+    "subType": "Electric",
+    "serviceType": "Geyser Descaling",
+    "price": 599,
+    "warrantyDays": 0,
+    "image": "/images/appliances/geyser-repair.jpg",
+    "shown": false,
+    "desc": ["We drain the tank and remove the scale", "We clean and check the heating rod", "We check heating and leaks before we leave"],
+    "minutes": 60
+  },
+  {
+    "category": "GEYSER",
+    "subType": "Electric",
+    "serviceType": "Geyser Install",
+    "price": 499,
+    "warrantyDays": 0,
+    "image": "/images/appliances/geyser-repair.jpg",
+    "shown": false,
+    "desc": ["We drill and fix the geyser firmly on the wall", "We connect the water pipes and safety valve", "We check heating and leaks before we leave"],
+    "minutes": 60
+  },
+  {
+    "category": "GEYSER",
+    "subType": "Electric",
+    "serviceType": "Geyser Uninstall",
+    "price": 399,
+    "warrantyDays": 0,
+    "image": "/images/appliances/geyser-repair.jpg",
+    "shown": false,
+    "desc": ["We switch off the power and water first", "We drain the geyser and take it down", "We close the water points so they do not leak"],
+    "minutes": 45
+  }
+]

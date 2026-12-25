@@ -162,6 +162,8 @@ model Service {
   image                String?
   desc                 String[]
   warrantyDurationDays Int               @default(0)
+  // About how long the visit takes. 0 means not shown.
+  durationMinutes      Int               @default(0)
   isActive             Boolean           @default(true)
   bookings             Booking[]
   createdAt            DateTime          @default(now())
@@ -241,6 +243,10 @@ model Booking {
   applianceCategory ApplianceCategory
   applianceSubType  String
   serviceType       String
+  // What the customer says is wrong. Only repairs ask for it.
+  problem           String?
+  // The customer said no after hearing the cost. Only the visit fee is paid and there is no guarantee.
+  repairDeclined    Boolean  @default(false)
 
   price                 Int
   laborAmount           Int      @default(0)

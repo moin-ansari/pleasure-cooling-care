@@ -6,7 +6,7 @@ export default function manifest(): MetadataRoute.Manifest {
   return {
     name: BUSINESS.name,
     short_name: "Cooling Care",
-    description: "Book AC, refrigerator, washing machine and geyser repair and installation at your home.",
+    description: "Book AC, refrigerator, washing machine and geyser service at your home.",
     start_url: "/home",
     scope: "/",
     display: "standalone",
@@ -19,7 +19,7 @@ export default function manifest(): MetadataRoute.Manifest {
       { src: "/icons/maskable-512", sizes: "512x512", type: "image/png", purpose: "maskable" },
     ],
     shortcuts: [
-      { name: "Track a booking", url: "/track" },
+      { name: "Track & claim", url: "/track" },
       { name: "Technician login", url: "/technician" },
     ],
   };

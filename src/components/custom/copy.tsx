@@ -1,29 +1,26 @@
-// src/CopyButton.js
-import React, { useState } from 'react';
-import { Button } from '@/components/ui/button';
+"use client";
+import React, { useState } from "react";
 import { MdContentPaste } from "react-icons/md";
+import toast from "react-hot-toast";
+import { Button } from "@/components/ui/button";
 
-const CopyButton = ({ textToCopy }:any) => {
+export default function CopyButton({ textToCopy }: { textToCopy: string }) {
   const [copied, setCopied] = useState(false);
 
-  const handleCopy = () => {
-    navigator.clipboard.writeText(textToCopy).then(() => {
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(textToCopy);
       setCopied(true);
-      setTimeout(() => {
-        setCopied(false);
-      }, 2000); // Reset the copied state after 2 seconds
-    }).catch(err => {
-      console.error('Could not copy text: ', err);
-    });
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // The browser refused, or the page is not on a secure address.
+      toast.error("Could not copy. Press and hold the text to copy it.");
+    }
   };
 
   return (
-    <div>
-      <Button variant={'outline'} onClick={handleCopy} className="flex gap-2">
-        <MdContentPaste/> {copied ? 'Copied!' : 'Copy'}
-      </Button>
-    </div>
+    <Button type="button" variant="outline" onClick={handleCopy} className="flex gap-2">
+      <MdContentPaste aria-hidden="true" /> {copied ? "Copied!" : "Copy"}
+    </Button>
   );
-};
-
-export default CopyButton;
+}

@@ -3,12 +3,12 @@ import { updateBookingPrice } from "@/lib/domain/adminBookings";
 import { getAdminScope, unauthorizedResponse } from "@/helpers/requireAdmin";
 import * as Sentry from "@sentry/nextjs";
 
-export async function PUT(request: NextRequest, { params }: { params: { id: string } }) {
+export async function PUT(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
     try {
         const scope = await getAdminScope(request);
         if (!scope) return unauthorizedResponse();
 
-        const result = await updateBookingPrice(scope, params.id, await request.json());
+        const result = await updateBookingPrice(scope, (await params).id, await request.json());
         if (!result.ok) {
             return NextResponse.json({ status: "error", code: result.code, message: result.message }, { status: result.code === "not_found" ? 404 : 400 });
         }

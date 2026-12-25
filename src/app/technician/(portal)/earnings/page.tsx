@@ -1,8 +1,9 @@
 "use client";
-import React, { useEffect, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
-import { techFetch } from "@/components/custom/technician/techFetch";
+import Waiting from "@/components/custom/data/Waiting";
+import { useApi } from "@/components/custom/data/useApi";
 import { currentMonth, shiftMonth } from "@/lib/dateRange";
 import { rupees } from "@/lib/money";
 import type { TechnicianEarnings } from "@/lib/domain/finance";
@@ -20,30 +21,13 @@ const dayLabel = (iso: string) => new Date(iso).toLocaleDateString("en-IN", { da
 export default function EarningsPage() {
   const thisMonth = currentMonth();
   const [month, setMonth] = useState(thisMonth);
-  const [data, setData] = useState<TechnicianEarnings | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setData(null);
-    setError(false);
-    techFetch(`/api/technician/earnings?month=${month}`)
-      .then((json) => {
-        if (cancelled) return;
-        if (json.status === "success") setData(json.data);
-        else setError(true);
-      })
-      .catch(() => !cancelled && setError(true));
-    return () => {
-      cancelled = true;
-    };
-  }, [month]);
+  const { data } = useApi<TechnicianEarnings>(`/api/technician/earnings?month=${month}`, { fail: "Could not load your earnings" });
 
   return (
-    <div className="grid gap-4">
-      <h1 className="text-xl font-bold">Earnings</h1>
+    <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
+      <h1 className="text-xl font-semibold md:text-2xl lg:col-span-2">Earnings</h1>
 
-      <div className="flex items-center justify-between rounded-lg border bg-background p-2 shadow-sm">
+      <div className="lg:col-span-2 flex items-center justify-between rounded-lg border bg-background p-2 shadow-sm">
         <Button variant="ghost" onClick={() => setMonth(shiftMonth(month, -1))} aria-label="Previous month">
           Previous
         </Button>
@@ -55,29 +39,34 @@ export default function EarningsPage() {
         </Button>
       </div>
 
-      {error && <p className="py-6 text-center text-muted-foreground">Could not load your earnings. Please try again.</p>}
-      {!data && !error && <p className="py-10 text-center text-muted-foreground">Loading...</p>}
+      {!data && (
+        <Waiting>
+          <p className="py-10 text-center text-muted-foreground">Loading...</p>
+        </Waiting>
+      )}
 
       {data && (
         <>
           <section className="rounded-lg border bg-background p-4 shadow-sm" aria-label="Month totals">
             <p className="text-sm text-muted-foreground">You keep</p>
-            <p className="text-3xl font-bold text-green-700">{rupees(data.totals.net)}</p>
+            <p className="text-3xl font-bold text-blue-900">{rupees(data.totals.net)}</p>
             <dl className="mt-3 grid grid-cols-[1fr_auto] gap-y-1 text-sm">
               <dt className="text-muted-foreground">Cash collected from customers</dt>
               <dd className="text-right">{rupees(data.totals.collected)}</dd>
               <dt className="text-muted-foreground">Commission to the office</dt>
-              <dd className="text-right">- {rupees(data.totals.commission)}</dd>
+              <dd className="text-right">{rupees(-data.totals.commission)}</dd>
               <dt className="text-muted-foreground">Jobs completed</dt>
               <dd className="text-right">{data.totals.jobs}</dd>
             </dl>
           </section>
 
           <section
-            className={`rounded-lg border p-4 shadow-sm ${data.balance > 0 ? "border-amber-300 bg-amber-50" : "bg-background"}`}
+            className={`rounded-lg border p-4 shadow-sm ${data.balance > 0 ? "border-blue-200 bg-blue-50" : "bg-background"}`}
             aria-label="Balance with the office"
           >
-            <p className="text-sm text-muted-foreground">{data.balance > 0 ? "You still owe the office" : data.balance < 0 ? "The office owes you" : "Nothing owed"}</p>
+            <p className="text-sm text-muted-foreground">
+              {data.balance > 0 ? "You still owe the office" : data.balance < 0 ? "The office owes you" : "Nothing owed"}
+            </p>
             <p className="text-2xl font-bold">{rupees(Math.abs(data.balance))}</p>
             <p className="mt-1 text-xs text-muted-foreground">All time, across every month.</p>
           </section>
@@ -124,7 +113,8 @@ export default function EarningsPage() {
                       </p>
                     </div>
                     <p className="font-medium">
-                      {s.amount < 0 ? "-" : "+"} {rupees(Math.abs(s.amount))}
+                      {s.amount < 0 ? "-" : "+"}
+                      {rupees(Math.abs(s.amount))}
                     </p>
                   </li>
                 ))}

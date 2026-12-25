@@ -49,7 +49,11 @@ describe("splitCommission", () => {
     });
 
     it("gives the owner everything in the main store", () => {
-        expect(splitCommission(1000, { ratePercent: 20, ownerRatePercent: 20, flatAmount: 0 })).toEqual({ technicianOwes: 200, ownerShare: 200, storeKeeps: 0 });
+        expect(splitCommission(1000, { ratePercent: 20, ownerRatePercent: 20, flatAmount: 0 })).toEqual({
+            technicianOwes: 200,
+            ownerShare: 200,
+            storeKeeps: 0,
+        });
     });
 
     it("stays exact on awkward amounts", () => {

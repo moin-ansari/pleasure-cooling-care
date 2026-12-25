@@ -18,7 +18,13 @@ export async function PUT(request: NextRequest) {
     try {
         const technicianId = await getTechnicianId(request);
         if (!technicianId) return technicianUnauthorized();
-        return respond(await setMyAvailability(technicianId, await request.json()), (d) => (d.off ? (d.jobs > 0 ? `Marked as not available. You still have ${d.jobs} ${d.jobs === 1 ? "job" : "jobs"} that day, so tell the office.` : "Marked as not available") : "Marked as available"));
+        return respond(await setMyAvailability(technicianId, await request.json()), (d) =>
+            d.off
+                ? d.jobs > 0
+                    ? `Marked as not available. You still have ${d.jobs} ${d.jobs === 1 ? "job" : "jobs"} that day, so tell the office.`
+                    : "Marked as not available"
+                : "Marked as available",
+        );
     } catch (error) {
         return serverError("technician availability update failed", error);
     }

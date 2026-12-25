@@ -1,21 +1,24 @@
+import { VISIT_DAY_ERROR, isSlotOpen, isVisitDay } from "@/lib/visitTime";
 import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
-import { generateBookingRef } from "@/lib/bookingRef";
+import { WRONG_REFERENCE, generateBookingRef, normalizeBookingRef } from "@/lib/bookingRef";
 import { normalizeIndianMobile } from "@/lib/phone";
-import { addDaysToDateString, istDateString, istDateToUtc, istMinutesOfDay, slotToMinutes } from "@/lib/time";
-import { BookingBatchInputSchema, BookingInputSchema, CancelInputSchema, TrackInputSchema } from "@/schema/booking";
-import { MAX_BOOKING_DAYS_AHEAD, MIN_LEAD_MINUTES, isCancellableByCustomer, type BookingStatusValue } from "@/constants/booking";
+import { istDateString, istDateToUtc } from "@/lib/time";
+import { BookingBatchInputSchema, BookingInputSchema, CancelInputSchema, RescheduleInputSchema, TrackInputSchema } from "@/schema/booking";
+import { isCancellableByCustomer, type BookingStatusValue } from "@/constants/booking";
 import type { ApplianceCategoryValue } from "@/constants/appliances";
+import { slotLabel } from "@/lib/words";
 import { canReviewBooking, type ReviewState } from "./reviews";
 import { warrantyStatusOf, type WarrantyStatus } from "./warranty";
 import { checkCoverage } from "./serviceAreas";
-import { notifyBookingReceived, notifyCancelled } from "./notifications";
+import { notifyBookingReceived, notifyCancelled, notifyRescheduled } from "./notifications";
 import { fail, ok, type Result } from "./result";
 
 type BookingSource = "WEB" | "CHATBOT" | "VOICE" | "ADMIN";
 
 export interface TrackedBooking {
-    bookingRef: string;
+    // Only tells the bookings in the list apart. It opens nothing by itself.
+    id: string;
     status: BookingStatusValue;
     applianceCategory: ApplianceCategoryValue;
     applianceSubType: string;
@@ -28,11 +31,16 @@ export interface TrackedBooking {
     confirmedArrivalAt: string | null;
     technicianFirstName: string | null;
     canCancel: boolean;
+    canReschedule: boolean;
+    // What was charged, once the job is done. Null before that.
+    bill: { service: number; parts: number; paid: number; declined: boolean } | null;
     isWarrantyRedo: boolean;
     canReview: boolean;
     review: ReviewState | null;
     warranty: WarrantyStatus | null;
 }
+
+const isUniqueError = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 
 function withNormalizedMobile(raw: unknown): unknown {
     if (raw && typeof raw === "object" && "mobile" in raw) {
@@ -46,21 +54,27 @@ async function getCancelCutoff(): Promise<BookingStatusValue> {
     return settings?.cancelBlockedFrom ?? "ARRIVING";
 }
 
+// The visit must be from about an hour from now up to the last day that can be booked.
+function checkVisitTime(date: string, time: string): Result<never> | null {
+    if (!isVisitDay(date)) return fail("invalid_date", VISIT_DAY_ERROR);
+    if (!isSlotOpen(date, time)) return fail("invalid_time", "That time has passed. Choose a later slot or another day.");
+    return null;
+}
+
+// A visit can move while it could still be cancelled online, and never once the technician has set off.
+const canReschedule = (status: BookingStatusValue, cutoff: BookingStatusValue): boolean =>
+    (status === "NEW" || status === "CONFIRMED") && isCancellableByCustomer(status, cutoff);
+
 export async function createBooking(
     raw: unknown,
-    options: { source?: BookingSource; actor?: { type: "admin"; id: string } } = {}
+    options: { source?: BookingSource; actor?: { type: "admin"; id: string } } = {},
 ): Promise<Result<{ bookingRef: string; price: number }>> {
     const parsed = BookingInputSchema.safeParse(withNormalizedMobile(raw));
     if (!parsed.success) return fail("invalid", parsed.error.issues[0].message);
     const input = parsed.data;
 
-    const today = istDateString();
-    if (input.date < today || input.date > addDaysToDateString(today, MAX_BOOKING_DAYS_AHEAD)) {
-        return fail("invalid_date", `Choose a date within the next ${MAX_BOOKING_DAYS_AHEAD} days`);
-    }
-    if (input.date === today && slotToMinutes(input.time) < istMinutesOfDay() + MIN_LEAD_MINUTES) {
-        return fail("invalid_time", "That time has passed. Choose a later slot or another day.");
-    }
+    const badTime = checkVisitTime(input.date, input.time);
+    if (badTime) return badTime;
 
     if (await db.blockedPhone.findUnique({ where: { mobile: input.mobile } })) {
         return fail("blocked", "Unable to book with this number. Please contact us.");
@@ -99,12 +113,20 @@ export async function createBooking(
         applianceCategory: service.applianceCategory,
         applianceSubType: service.applianceSubType,
         serviceType: service.serviceType,
+        problem: input.problem || null,
         price: service.price,
         utmSource: input.utmSource,
         utmMedium: input.utmMedium,
         utmCampaign: input.utmCampaign,
         clickId: input.clickId,
-        statusHistory: { create: { toStatus: "NEW" as const, changedByType: options.actor?.type ?? "customer", changedById: options.actor?.id ?? null, note: options.actor ? "Booked by phone" : null } },
+        statusHistory: {
+            create: {
+                toStatus: "NEW" as const,
+                changedByType: options.actor?.type ?? "customer",
+                changedById: options.actor?.id ?? null,
+                note: options.actor ? "Booked by phone" : null,
+            },
+        },
     };
 
     for (let attempt = 0; attempt < 3; attempt++) {
@@ -113,8 +135,11 @@ export async function createBooking(
             await notifyBookingReceived(booking.id);
             return ok({ bookingRef: booking.bookingRef, price: booking.price });
         } catch (error) {
-            const collision = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
-            if (!collision || attempt === 2) throw error;
+            if (!isUniqueError(error)) throw error;
+            // Two copies of the same submit arriving together: the first one won, so answer with its booking.
+            const twin = input.idempotencyKey ? await db.booking.findUnique({ where: { idempotencyKey: input.idempotencyKey } }) : null;
+            if (twin && twin.mobile === input.mobile) return ok({ bookingRef: twin.bookingRef, price: twin.price });
+            if (attempt === 2) throw error;
         }
     }
     return fail("unknown", "Could not create the booking");
@@ -133,13 +158,8 @@ export async function createBookingBatch(raw: unknown, options: { source?: Booki
     if (!parsed.success) return fail("invalid", parsed.error.issues[0].message);
     const input = parsed.data;
 
-    const today = istDateString();
-    if (input.date < today || input.date > addDaysToDateString(today, MAX_BOOKING_DAYS_AHEAD)) {
-        return fail("invalid_date", `Choose a date within the next ${MAX_BOOKING_DAYS_AHEAD} days`);
-    }
-    if (input.date === today && slotToMinutes(input.time) < istMinutesOfDay() + MIN_LEAD_MINUTES) {
-        return fail("invalid_time", "That time has passed. Choose a later slot or another day.");
-    }
+    const badTime = checkVisitTime(input.date, input.time);
+    if (badTime) return badTime;
 
     if (await db.blockedPhone.findUnique({ where: { mobile: input.mobile } })) {
         return fail("blocked", "Unable to book with this number. Please contact us.");
@@ -150,16 +170,21 @@ export async function createBookingBatch(raw: unknown, options: { source?: Booki
 
     // Idempotent per line: a retried submit (e.g. a flaky connection) reuses the same rows instead of
     // duplicating the order.
-    if (input.idempotencyKey) {
+    const findExisting = async (): Promise<BatchBookingResult | null> => {
+        if (!input.idempotencyKey) return null;
+        const keys = input.items.flatMap((item, i) => Array.from({ length: item.qty }, (_, n) => `${input.idempotencyKey}-${i}-${n}`));
         const existing = await db.booking.findMany({
-            where: { idempotencyKey: { in: input.items.flatMap((item, i) => Array.from({ length: item.qty }, (_, n) => `${input.idempotencyKey}-${i}-${n}`)) } },
+            where: { idempotencyKey: { in: keys } },
             select: { bookingRef: true, price: true, serviceType: true, mobile: true },
         });
-        const expectedCount = input.items.reduce((n, i) => n + i.qty, 0);
-        if (existing.length === expectedCount && existing.every((b) => b.mobile === input.mobile)) {
-            return ok({ bookings: existing.map(({ bookingRef, price, serviceType }) => ({ bookingRef, price, serviceType })), total: existing.reduce((n, b) => n + b.price, 0) });
-        }
-    }
+        if (existing.length !== keys.length || existing.some((b) => b.mobile !== input.mobile)) return null;
+        return {
+            bookings: existing.map(({ bookingRef, price, serviceType }) => ({ bookingRef, price, serviceType })),
+            total: existing.reduce((n, b) => n + b.price, 0),
+        };
+    };
+    const already = await findExisting();
+    if (already) return ok(already);
 
     const serviceIds = Array.from(new Set(input.items.map((i) => i.serviceId)));
     const services = await db.service.findMany({ where: { id: { in: serviceIds }, isActive: true } });
@@ -171,8 +196,6 @@ export async function createBookingBatch(raw: unknown, options: { source?: Booki
     const rows = input.items.flatMap((item, i) => {
         const service = byId.get(item.serviceId)!;
         return Array.from({ length: item.qty }, (_, n) => ({
-            n,
-            i,
             data: {
                 source: options.source ?? "WEB",
                 status: "NEW" as const,
@@ -192,6 +215,7 @@ export async function createBookingBatch(raw: unknown, options: { source?: Booki
                 applianceCategory: service.applianceCategory,
                 applianceSubType: service.applianceSubType,
                 serviceType: service.serviceType,
+                problem: item.problem || null,
                 price: service.price,
                 utmSource: input.utmSource,
                 utmMedium: input.utmMedium,
@@ -202,33 +226,34 @@ export async function createBookingBatch(raw: unknown, options: { source?: Booki
         }));
     });
 
-    try {
-        const created = await db.$transaction(async (tx) => {
-            const out: { id: string; bookingRef: string; price: number; serviceType: string }[] = [];
-            for (const row of rows) {
-                let inserted = false;
-                for (let attempt = 0; attempt < 3 && !inserted; attempt++) {
-                    try {
-                        const booking = await tx.booking.create({ data: { ...row.data, bookingRef: generateBookingRef() } });
-                        out.push({ id: booking.id, bookingRef: booking.bookingRef, price: booking.price, serviceType: booking.serviceType });
-                        inserted = true;
-                    } catch (error) {
-                        const collision = error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
-                        if (!collision || attempt === 2) throw error;
-                    }
-                }
-            }
-            return out;
-        });
-
-        for (const b of created) await notifyBookingReceived(b.id);
-        return ok({ bookings: created.map(({ bookingRef, price, serviceType }) => ({ bookingRef, price, serviceType })), total: created.reduce((n, b) => n + b.price, 0) });
-    } catch {
-        return fail("unknown", "Could not create the order. Please try again.");
+    // Postgres gives up on the whole transaction after one failed insert, so a clash of references retries the whole order.
+    for (let attempt = 0; attempt < 3; attempt++) {
+        try {
+            const created = await db.$transaction(
+                rows.map((row) =>
+                    db.booking.create({
+                        data: { ...row.data, bookingRef: generateBookingRef() },
+                        select: { id: true, bookingRef: true, price: true, serviceType: true },
+                    }),
+                ),
+            );
+            for (const b of created) await notifyBookingReceived(b.id);
+            return ok({
+                bookings: created.map(({ bookingRef, price, serviceType }) => ({ bookingRef, price, serviceType })),
+                total: created.reduce((n, b) => n + b.price, 0),
+            });
+        } catch (error) {
+            if (!isUniqueError(error)) throw error;
+            // Two copies of the same order arriving together: the first one won, so answer with its bookings.
+            const twin = await findExisting();
+            if (twin) return ok(twin);
+        }
     }
+    return fail("unknown", "Could not create the order. Please try again.");
 }
 
-// Deliberately returns limited fields: no street address and no phone number.
+// Anyone who knows the phone number can ask for this, so it returns no address, no phone number and no booking reference.
+// The reference is what proves a person made the booking when they cancel, review or claim.
 export async function trackBookingsByPhone(raw: unknown): Promise<Result<TrackedBooking[]>> {
     const parsed = TrackInputSchema.safeParse(withNormalizedMobile(raw));
     if (!parsed.success) return fail("invalid", parsed.error.issues[0].message);
@@ -250,7 +275,7 @@ export async function trackBookingsByPhone(raw: unknown): Promise<Result<Tracked
 
     return ok(
         bookings.map((b) => ({
-            bookingRef: b.bookingRef,
+            id: b.id,
             status: b.status,
             applianceCategory: b.applianceCategory,
             applianceSubType: b.applianceSubType,
@@ -263,38 +288,96 @@ export async function trackBookingsByPhone(raw: unknown): Promise<Result<Tracked
             confirmedArrivalAt: b.confirmedArrivalAt ? b.confirmedArrivalAt.toISOString() : null,
             technicianFirstName: b.technician ? b.technician.name.trim().split(/\s+/)[0] : null,
             canCancel: isCancellableByCustomer(b.status, cutoff),
+            canReschedule: canReschedule(b.status, cutoff),
+            bill:
+                b.status === "COMPLETED"
+                    ? { service: b.laborAmount, parts: b.partsAmount, paid: b.amountCollected ?? b.laborAmount + b.partsAmount, declined: b.repairDeclined }
+                    : null,
             isWarrantyRedo: !!b.warrantyClaimOfId,
             canReview: canReviewBooking(b),
             review: b.review,
             warranty: warrantyStatusOf(b),
-        }))
+        })),
     );
 }
 
 export async function cancelBooking(raw: unknown): Promise<Result<{ bookingRef: string }>> {
     const parsed = CancelInputSchema.safeParse(withNormalizedMobile(raw));
     if (!parsed.success) return fail("invalid", parsed.error.issues[0].message);
-    const { bookingRef, mobile, reason } = parsed.data;
+    const { bookingRef, bookingId, mobile, reason } = parsed.data;
 
-    const booking = await db.booking.findFirst({ where: { bookingRef: bookingRef.toUpperCase(), mobile } });
+    const booking = await db.booking.findFirst({ where: { bookingRef: normalizeBookingRef(bookingRef), mobile, ...(bookingId ? { id: bookingId } : {}) } });
     // Same answer for "no such booking" and "not your booking" so references cannot be probed.
-    if (!booking) return fail("not_found", "Booking not found");
+    if (!booking) return fail("not_found", WRONG_REFERENCE);
 
     if (!isCancellableByCustomer(booking.status, await getCancelCutoff())) {
         return fail("not_cancellable", "This booking can no longer be cancelled online. Please call us.");
     }
 
-    await db.booking.update({
-        where: { id: booking.id },
-        data: {
-            status: "CANCELLED",
-            cancelReason: reason || null,
-            statusHistory: {
-                create: { fromStatus: booking.status, toStatus: "CANCELLED", changedByType: "customer", note: reason || null },
-            },
-        },
+    const changed = await db.$transaction(async (tx) => {
+        // The status is part of the filter, so a job that just moved on or finished is never overwritten.
+        const result = await tx.booking.updateMany({
+            where: { id: booking.id, status: booking.status },
+            data: { status: "CANCELLED", cancelReason: reason || null },
+        });
+        if (result.count === 0) return false;
+        await tx.bookingStatusHistory.create({
+            data: { bookingId: booking.id, fromStatus: booking.status, toStatus: "CANCELLED", changedByType: "customer", note: reason || null },
+        });
+        return true;
     });
+    if (!changed) return fail("conflict", "This booking was just updated. Please check it again.");
 
     await notifyCancelled(booking.id);
+    return ok({ bookingRef: booking.bookingRef });
+}
+
+// The customer moves the visit. A confirmed booking goes back to New, because the technician may not be free at the new time.
+export async function rescheduleBooking(raw: unknown): Promise<Result<{ bookingRef: string }>> {
+    const parsed = RescheduleInputSchema.safeParse(withNormalizedMobile(raw));
+    if (!parsed.success) return fail("invalid", parsed.error.issues[0].message);
+    const { bookingRef, bookingId, mobile, date, time } = parsed.data;
+
+    const booking = await db.booking.findFirst({ where: { bookingRef: normalizeBookingRef(bookingRef), mobile, ...(bookingId ? { id: bookingId } : {}) } });
+    // Same answer for "no such booking" and "not your booking" so references cannot be probed.
+    if (!booking) return fail("not_found", WRONG_REFERENCE);
+    if (!canReschedule(booking.status, await getCancelCutoff())) {
+        return fail("not_reschedulable", "This visit can no longer be changed online. Please call us.");
+    }
+    const badTime = checkVisitTime(date, time);
+    if (badTime) return badTime;
+    const oldDate = istDateString(booking.date);
+    if (oldDate === date && booking.time === time) return fail("same_time", "Your visit is already at this time. Choose another.");
+
+    const changed = await db.$transaction(async (tx) => {
+        // The status is part of the filter, so a technician who just set off is never pulled back.
+        const result = await tx.booking.updateMany({
+            where: { id: booking.id, status: booking.status },
+            data: {
+                date: istDateToUtc(date),
+                time,
+                status: "NEW",
+                technicianId: null,
+                confirmedArrivalAt: null,
+                etaAt: null,
+                reassignRequestedAt: null,
+                reassignReason: null,
+            },
+        });
+        if (result.count === 0) return false;
+        await tx.bookingStatusHistory.create({
+            data: {
+                bookingId: booking.id,
+                fromStatus: booking.status,
+                toStatus: "NEW",
+                changedByType: "customer",
+                note: `Customer moved the visit from ${oldDate}, ${slotLabel(booking.time)} to ${date}, ${slotLabel(time)}`,
+            },
+        });
+        return true;
+    });
+    if (!changed) return fail("conflict", "This booking was just updated. Please check it again.");
+
+    await notifyRescheduled(booking.id, booking.technicianId);
     return ok({ bookingRef: booking.bookingRef });
 }

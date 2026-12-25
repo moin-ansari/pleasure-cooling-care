@@ -5,10 +5,6 @@
 const VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 const TIMEOUT_MS = 5000;
 
-export function turnstileIsConfigured(): boolean {
-    return !!process.env.TURNSTILE_SECRET_KEY?.trim();
-}
-
 // Never throws. Returns true when the token is valid, or when Turnstile is not configured at all.
 export async function verifyTurnstile(token: unknown, remoteIp: string): Promise<boolean> {
     const secret = process.env.TURNSTILE_SECRET_KEY?.trim();

@@ -1,122 +1,217 @@
 @tailwind base;
-  @tailwind components;
-  @tailwind utilities;
+@tailwind components;
+@tailwind utilities;
 
-  @layer base {
-    :root {
-      --background: 0 0% 100%;
-      --foreground: 222.2 84% 4.9%;
+@layer base {
+  :root {
+    --background: 0 0% 100%;
+    --foreground: 222.2 84% 4.9%;
 
-      --card: 0 0% 100%;
-      --card-foreground: 222.2 84% 4.9%;
+    --card: 0 0% 100%;
+    --card-foreground: 222.2 84% 4.9%;
 
-      --popover: 0 0% 100%;
-      --popover-foreground: 222.2 84% 4.9%;
+    --popover: 0 0% 100%;
+    --popover-foreground: 222.2 84% 4.9%;
 
-      --primary: 224 76% 48%;
-      --primary-foreground: 0 0% 100%;
+    --primary: 224 76% 48%;
+    --primary-foreground: 0 0% 100%;
 
-      --secondary: 210 40% 96.1%;
-      --secondary-foreground: 222.2 47.4% 11.2%;
+    --secondary: 210 40% 96.1%;
+    --secondary-foreground: 222.2 47.4% 11.2%;
 
-      --muted: 210 40% 96.1%;
-      --muted-foreground: 215.4 16.3% 46.9%;
+    --muted: 210 40% 96.1%;
+    --muted-foreground: 215.4 18% 41%;
 
-      --accent: 210 40% 96.1%;
-      --accent-foreground: 222.2 47.4% 11.2%;
+    --accent: 210 40% 96.1%;
+    --accent-foreground: 222.2 47.4% 11.2%;
 
-      --destructive: 0 84.2% 60.2%;
-      --destructive-foreground: 210 40% 98%;
+    --destructive: 0 84.2% 60.2%;
+    --destructive-foreground: 210 40% 98%;
 
-      --border: 214.3 31.8% 91.4%;
-      --input: 214.3 31.8% 91.4%;
-      --ring: 224 76% 48%;
+    --border: 214.3 31.8% 91.4%;
+    --input: 214.3 31.8% 91.4%;
+    --ring: 224 76% 48%;
 
-      --radius: 0.5rem;
-    }
-
-    .dark {
-      --background: 222.2 84% 4.9%;
-      --foreground: 210 40% 98%;
-
-      --card: 222.2 84% 4.9%;
-      --card-foreground: 210 40% 98%;
-
-      --popover: 222.2 84% 4.9%;
-      --popover-foreground: 210 40% 98%;
-
-      --primary: 210 40% 98%;
-      --primary-foreground: 222.2 47.4% 11.2%;
-
-      --secondary: 217.2 32.6% 17.5%;
-      --secondary-foreground: 210 40% 98%;
-
-      --muted: 217.2 32.6% 17.5%;
-      --muted-foreground: 215 20.2% 65.1%;
-
-      --accent: 217.2 32.6% 17.5%;
-      --accent-foreground: 210 40% 98%;
-
-      --destructive: 0 62.8% 30.6%;
-      --destructive-foreground: 210 40% 98%;
-
-      --border: 217.2 32.6% 17.5%;
-      --input: 217.2 32.6% 17.5%;
-      --ring: 212.7 26.8% 83.9%;
-    }
+    --radius: 0.5rem;
   }
 
-  @layer base {
-    * {
-      @apply border-border;
-    }
-    body {
-      @apply bg-background text-foreground;
-    }
-  }
+  .dark {
+    --background: 222.2 84% 4.9%;
+    --foreground: 210 40% 98%;
 
-  .snowfall-layer {
-    position: absolute;
-    inset: 0;
-    overflow: hidden;
-    pointer-events: none;
-  }
+    --card: 222.2 84% 4.9%;
+    --card-foreground: 210 40% 98%;
 
-  .snowflake {
-    position: absolute;
-    top: -8%;
-    border-radius: 50%;
-    background: #ffffff;
-    box-shadow: 0 0 6px rgba(255, 255, 255, 0.6);
-    /* two independent animations: `top` moves it top-to-bottom of the
+    --popover: 222.2 84% 4.9%;
+    --popover-foreground: 210 40% 98%;
+
+    --primary: 210 40% 98%;
+    --primary-foreground: 222.2 47.4% 11.2%;
+
+    --secondary: 217.2 32.6% 17.5%;
+    --secondary-foreground: 210 40% 98%;
+
+    --muted: 217.2 32.6% 17.5%;
+    --muted-foreground: 215 20.2% 65.1%;
+
+    --accent: 217.2 32.6% 17.5%;
+    --accent-foreground: 210 40% 98%;
+
+    --destructive: 0 62.8% 30.6%;
+    --destructive-foreground: 210 40% 98%;
+
+    --border: 217.2 32.6% 17.5%;
+    --input: 217.2 32.6% 17.5%;
+    --ring: 212.7 26.8% 83.9%;
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border;
+  }
+  body {
+    @apply bg-background text-foreground;
+  }
+}
+
+.snowfall-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.snowflake {
+  position: absolute;
+  top: -8%;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 0 6px rgba(255, 255, 255, 0.6);
+  /* two independent animations: `top` moves it top-to-bottom of the
        container (percentages on `top` resolve against the container's
        height); `transform: translateX` handles the side-to-side sway in
        fixed pixels. Percentages inside `transform` resolve against the
        flake's OWN size, not the container, so the fall must not live there. */
-    animation-name: snowfall-fall, snowfall-sway;
-    animation-duration: var(--fall-duration, 12s), var(--sway-duration, 3s);
-    animation-delay: var(--fall-delay, 0s), 0s;
-    animation-timing-function: linear, ease-in-out;
-    animation-iteration-count: infinite, infinite;
-    animation-direction: normal, alternate;
-  }
+  animation-name: snowfall-fall, snowfall-sway;
+  animation-duration: var(--fall-duration, 12s), var(--sway-duration, 3s);
+  animation-delay: var(--fall-delay, 0s), 0s;
+  animation-timing-function: linear, ease-in-out;
+  animation-iteration-count: infinite, infinite;
+  animation-direction: normal, alternate;
+}
 
-  @keyframes snowfall-fall {
-    0%   { top: -8%; }
-    100% { top: 115%; }
+@keyframes snowfall-fall {
+  0% {
+    top: -8%;
   }
-
-  @keyframes snowfall-sway {
-    0%   { transform: translateX(-10px); }
-    100% { transform: translateX(10px); }
+  100% {
+    top: 115%;
   }
+}
 
-  @media (prefers-reduced-motion: reduce) {
-    .snowflake {
-      animation: none;
+@keyframes snowfall-sway {
+  0% {
+    transform: translateX(-10px);
+  }
+  100% {
+    transform: translateX(10px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .snowflake {
+    animation: none;
+  }
+}
+/* An iPhone zooms the whole page in when a box with letters under 16px is tapped, and stays zoomed. */
+@media (max-width: 767px), (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+}
+
+/* On a big monitor everything grows a little with it: letters, buttons, spacing and widths are all measured from this size. */
+@layer base {
+  @media (min-width: 1024px) {
+    html {
+      scroll-padding-top: 5rem;
     }
   }
+  @media (min-width: 1920px) {
+    html {
+      font-size: 17px;
+    }
+  }
+  @media (min-width: 2560px) {
+    html {
+      font-size: 20px;
+    }
+  }
+}
+
+@layer utilities {
+  /* Admin and technician portals: small text was too small to read easily on a tablet or laptop. */
+  @media (min-width: 640px) {
+    :where(.portal) .text-xs {
+      font-size: 0.8125rem;
+      line-height: 1.125rem;
+    }
+  }
+}
+
 @layer components {
+  /* The customer site: every section keeps to one width, so their edges line up. */
+  .page {
+    @apply mx-auto w-full max-w-6xl px-3 sm:px-6 lg:px-8;
+  }
+  /* For long text and short forms, which are hard to read when wide. */
+  .page-read {
+    @apply mx-auto w-full max-w-3xl px-3 sm:px-6;
+  }
+  /* The customer site: this alone sets the space above, below and between sections, so it is the same on every page. */
+  /* With large text, a long word or number wraps instead of pushing the page wider than the phone. */
+  .storefront {
+    overflow-wrap: break-word;
+  }
+  .storefront .grid > * {
+    min-width: 0;
+  }
+  /* A field that gets the cursor stops above the bar at the bottom of the cart and checkout, not behind it. */
+  @media (max-width: 1023px) {
+    html:has(.action-bar) {
+      scroll-padding-bottom: 9rem;
+    }
+  }
+  .sections {
+    @apply flex flex-col gap-8 py-6 lg:gap-12 lg:py-10;
+  }
+  .section-title {
+    @apply text-xl font-bold text-slate-900 lg:text-2xl;
+  }
+  .admin-width {
+    @apply mx-auto w-full max-w-7xl 2xl:max-w-[96rem];
+  }
+  /* The same thin border as a typing box. The forms plugin gives drop-downs a dark one. */
+  select {
+    border-color: hsl(var(--input));
+  }
+  /* Small controls that look the same but can be hit with a thumb. */
+  .tap {
+    position: relative;
+  }
+  .tap::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max(100%, 40px);
+    height: max(100%, 40px);
+    transform: translate(-50%, -50%);
+  }
+
   /* A grid without explicit columns sizes its one column to the widest content, which pushes cards past the
      screen edge on narrow phones. Give it a shrinkable column. Utility classes such as grid-cols-2 still win. */
   :where(.admin-main) .grid {

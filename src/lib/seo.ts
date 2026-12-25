@@ -1,6 +1,6 @@
 import { BUSINESS } from "@/constants/business";
 import { CATEGORY_LABELS, type ApplianceCategoryValue } from "@/constants/appliances";
-import type { Faq } from "@/constants/seoContent";
+import { workFor, type Faq } from "@/constants/seoContent";
 import type { ServiceAreaItem } from "@/lib/domain/serviceAreas";
 import type { ServiceItem } from "@/types/service";
 import type { PublicReview, ReviewSummary } from "@/lib/domain/reviews";
@@ -29,8 +29,14 @@ export function localBusinessJsonLd(areas: ServiceAreaItem[], reviews?: { review
         areaServed: areas.map((a) => ({ "@type": "AdministrativeArea", name: `${a.district}, ${a.state}` })),
         ...(rated
             ? {
-                  aggregateRating: { "@type": "AggregateRating", ratingValue: rated.summary.average, reviewCount: rated.summary.count, bestRating: 5, worstRating: 1 },
-                  review: rated.reviews.map((r) => ({
+                  aggregateRating: {
+                      "@type": "AggregateRating",
+                      ratingValue: rated.summary.average,
+                      reviewCount: rated.summary.count,
+                      bestRating: 5,
+                      worstRating: 1,
+                  },
+                  review: rated.reviews.slice(0, 12).map((r) => ({
                       "@type": "Review",
                       author: { "@type": "Person", name: r.customerName },
                       datePublished: r.date,
@@ -71,8 +77,8 @@ export function serviceJsonLd(category: ApplianceCategoryValue, area: ServiceAre
     return {
         "@context": "https://schema.org",
         "@type": "Service",
-        name: `${CATEGORY_LABELS[category]} repair and installation in ${area.district}`,
-        serviceType: `${CATEGORY_LABELS[category]} repair and installation`,
+        name: `${CATEGORY_LABELS[category]} ${workFor(category, services)} in ${area.district}`,
+        serviceType: `${CATEGORY_LABELS[category]} ${workFor(category, services)}`,
         provider: { "@id": BUSINESS_ID },
         areaServed: { "@type": "AdministrativeArea", name: `${area.district}, ${area.state}` },
         offers: services.map((s) => ({

@@ -16,16 +16,6 @@ export type BookingStatusValue = "NEW" | "CONFIRMED" | "ARRIVING" | "WORKING" | 
 // Order of an active booking's life; used for the cancellation cutoff.
 export const ACTIVE_STATUS_ORDER: BookingStatusValue[] = ["NEW", "CONFIRMED", "ARRIVING", "WORKING", "DELAYED"];
 
-export const STATUS_LABELS: Record<BookingStatusValue, string> = {
-    NEW: "Received",
-    CONFIRMED: "Confirmed",
-    ARRIVING: "Technician on the way",
-    WORKING: "Work in progress",
-    DELAYED: "Delayed",
-    COMPLETED: "Completed",
-    CANCELLED: "Cancelled",
-};
-
 // What a technician may move a job to next. Cancelling is never in this list: only admin and customer cancel.
 export const TECHNICIAN_TRANSITIONS: Record<BookingStatusValue, BookingStatusValue[]> = {
     NEW: [],

@@ -23,7 +23,11 @@ export async function POST(request: NextRequest) {
 
         // Hidden field real visitors never fill in. Pretend success so bots learn nothing.
         if (body?.website) {
-            return NextResponse.json({ status: "success", message: "Order received", data: { bookings: [{ bookingRef: "PCC-000000", price: 0, serviceType: "" }], total: 0 } });
+            return NextResponse.json({
+                status: "success",
+                message: "Order received",
+                data: { bookings: [{ bookingRef: "PCC-000000", price: 0, serviceType: "" }], total: 0 },
+            });
         }
 
         if (!(await verifyTurnstile(body?.turnstileToken, ip))) {

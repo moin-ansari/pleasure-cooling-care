@@ -1,0 +1,21 @@
+{
+  "printWidth": 160,
+  "overrides": [
+    {
+      "files": [
+        "src/app/api/**",
+        "src/app/icons/**",
+        "src/constants/**",
+        "src/helpers/**",
+        "src/lib/**",
+        "src/schema/**",
+        "src/types/**",
+        "src/middleware.ts",
+        "prisma/**",
+        "tests/**",
+        "vitest*.mts"
+      ],
+      "options": { "tabWidth": 4 }
+    }
+  ]
+}

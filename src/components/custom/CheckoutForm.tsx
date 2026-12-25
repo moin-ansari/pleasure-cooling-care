@@ -21,26 +21,38 @@ import {
 } from "@/components/ui/alert-dialog";
 import { useCart } from "@/components/custom/CartProvider";
 import TurnstileWidget, { TURNSTILE_SITE_KEY } from "@/components/custom/TurnstileWidget";
+import CheckoutBar from "@/components/custom/CheckoutBar";
+import VisitPicker from "@/components/custom/VisitPicker";
+import CopyReference from "@/components/custom/CopyReference";
+import FormField from "@/components/custom/FormField";
+import { rememberTrackMobile } from "@/components/custom/TrackBox";
+import PaymentNote from "@/components/custom/PaymentNote";
+import ProblemField from "@/components/custom/ProblemField";
 import { CATEGORY_LABELS } from "@/constants/appliances";
-import { MAX_BOOKING_DAYS_AHEAD, MIN_LEAD_MINUTES, TIME_SLOTS } from "@/constants/booking";
+import { problemsFor } from "@/constants/problems";
+import { MAX_TOTAL_UNITS, TIME_SLOTS } from "@/constants/booking";
 import { normalizeIndianMobile } from "@/lib/phone";
-import { addDaysToDateString, istDateString, istMinutesOfDay, slotToMinutes } from "@/lib/time";
+import { addDaysToDateString, istDateString } from "@/lib/time";
+import { VISIT_DAY_ERROR, isSlotOpen, isVisitDay } from "@/lib/visitTime";
 import { readAttribution } from "@/lib/attribution";
 import type { ServiceItem } from "@/types/service";
 import type { ServiceAreaItem } from "@/lib/domain/serviceAreas";
+import { rupees } from "@/lib/money";
+import { serviceLabel, slotLabel } from "@/lib/words";
+import { friendlyDay } from "@/components/custom/technician/techFormat";
 
 const selectClass =
   "flex h-11 w-full rounded-md border border-input bg-background px-3 text-sm ring-offset-background focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2";
 
 const FormSchema = z.object({
   customerName: z.string().trim().min(2, "Enter your name").max(80),
-  mobile: z.string().min(1, "Enter your mobile number"),
+  mobile: z.string().regex(/^[6-9]\d{9}$/, "Enter a valid 10 digit mobile number"),
   serviceAreaId: z.string().min(1, "Choose your district"),
   town: z.string().trim().min(2, "Enter your town or village").max(80),
   pincode: z.string().regex(/^[1-9]\d{5}$/, "Enter a valid 6 digit pincode"),
   streetAddress: z.string().trim().min(5, "Enter your street or landmark").max(200),
-  date: z.string().min(1),
-  time: z.string().min(1),
+  date: z.string().refine(isVisitDay, VISIT_DAY_ERROR),
+  time: z.string().min(1, "No slots left today. Choose another day."),
   website: z.string().optional(),
 });
 type FormValues = z.infer<typeof FormSchema>;
@@ -48,31 +60,18 @@ type FormValues = z.infer<typeof FormSchema>;
 const newKey = () =>
   typeof crypto !== "undefined" && "randomUUID" in crypto ? crypto.randomUUID() : `${Date.now().toString(36)}${Math.random().toString(36).slice(2)}`;
 
-function Field({ id, label, error, children }: { id: string; label: string; error?: string; children: React.ReactNode }) {
-  return (
-    <div className="grid gap-1.5">
-      <label htmlFor={id} className="text-sm font-medium">
-        {label}
-      </label>
-      {children}
-      {error && (
-        <p id={`${id}-error`} role="alert" className="text-xs text-red-600">
-          {error}
-        </p>
-      )}
-    </div>
-  );
-}
-
 export default function CheckoutForm({ services, areas }: { services: ServiceItem[]; areas: ServiceAreaItem[] }) {
   const router = useRouter();
   const { lines, hydrated, clear } = useCart();
   const byId = new Map(services.map((s) => [s.id, s]));
   const resolvedLines = lines.map((l) => ({ line: l, service: byId.get(l.serviceId) })).filter((r) => r.service);
+  // An item the shop has stopped selling is not part of the order. The cart page says so.
+  const units = resolvedLines.reduce((n, { line }) => n + line.qty, 0);
+  // Nothing to order, or more than one order can hold: the cart page explains both.
+  const backToCart = units === 0 || units > MAX_TOTAL_UNITS;
   const orderTotal = resolvedLines.reduce((n, { line, service }) => n + service!.price * line.qty, 0);
 
   const today = istDateString();
-  const maxDate = addDaysToDateString(today, MAX_BOOKING_DAYS_AHEAD);
 
   const {
     register,
@@ -97,20 +96,28 @@ export default function CheckoutForm({ services, areas }: { services: ServiceIte
 
   const chosenDate = watch("date");
   const chosenTime = watch("time");
-  const slots = useMemo(() => (chosenDate === today ? TIME_SLOTS.filter((t) => slotToMinutes(t) >= istMinutesOfDay() + MIN_LEAD_MINUTES) : [...TIME_SLOTS]), [chosenDate, today]);
+  const slots = useMemo(() => (chosenDate === today ? TIME_SLOTS.filter((t) => isSlotOpen(chosenDate, t)) : [...TIME_SLOTS]), [chosenDate, today]);
   useEffect(() => {
-    if (slots.length && !slots.some((t) => t === chosenTime)) setValue("time", slots[0]);
+    if (!slots.some((t) => t === chosenTime) && chosenTime !== (slots[0] ?? "")) setValue("time", slots[0] ?? "");
   }, [slots, chosenTime, setValue]);
 
+  // What is wrong with each repair in the cart, by service.
+  const [problems, setProblems] = useState<Record<string, string>>({});
+  const repairs = resolvedLines.flatMap(({ service }) => {
+    const options = problemsFor(service!.applianceCategory, service!.serviceType);
+    return options.length ? [{ service: service!, options }] : [];
+  });
   const [pending, setPending] = useState<FormValues | null>(null);
+  // What the confirm window shows. Kept after the order goes through, so the window does not turn to "0 items" while it closes.
+  const [summary, setSummary] = useState<{ values: FormValues; items: number; total: number } | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [confirmedRefs, setConfirmedRefs] = useState<{ bookingRef: string; serviceType: string }[] | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const idempotencyKey = useRef(newKey());
 
   useEffect(() => {
-    if (hydrated && lines.length === 0 && !confirmedRefs) router.replace("/cart");
-  }, [hydrated, lines.length, confirmedRefs, router]);
+    if (hydrated && backToCart && !confirmedRefs) router.replace("/cart");
+  }, [hydrated, backToCart, confirmedRefs, router]);
 
   const submit = async () => {
     if (!pending) return;
@@ -123,7 +130,7 @@ export default function CheckoutForm({ services, areas }: { services: ServiceIte
         body: JSON.stringify({
           ...rest,
           website,
-          items: lines.map((l) => ({ serviceId: l.serviceId, qty: l.qty })),
+          items: resolvedLines.map(({ line: l }) => ({ serviceId: l.serviceId, qty: l.qty, problem: problems[l.serviceId] || undefined })),
           ...readAttribution(),
           idempotencyKey: idempotencyKey.current,
           ...(turnstileToken ? { turnstileToken } : {}),
@@ -145,92 +152,127 @@ export default function CheckoutForm({ services, areas }: { services: ServiceIte
     }
   };
 
-  if (!hydrated || (lines.length === 0 && !confirmedRefs)) return null;
+  if (!hydrated || (backToCart && !confirmedRefs)) return null;
 
   return (
-    <div className="px-3 pb-6 sm:px-6">
+    <div className="mb-5 lg:grid lg:grid-cols-[1fr_22rem] lg:items-start lg:gap-8">
       {TURNSTILE_SITE_KEY && <Script src="https://challenges.cloudflare.com/turnstile/v0/api.js" strategy="afterInteractive" async defer />}
 
-      <div className="mb-4 rounded-xl border bg-white p-3 shadow-sm">
-        <p className="mb-1.5 text-sm font-semibold text-slate-900">Your order</p>
-        <ul className="grid gap-1 text-sm text-slate-700">
-          {resolvedLines.map(({ line, service }) => (
-            <li key={line.serviceId} className="flex items-center justify-between gap-2">
-              <span className="truncate">
-                {service!.serviceType} ({CATEGORY_LABELS[service!.applianceCategory]}) &times; {line.qty}
-              </span>
-              <span className="shrink-0 font-medium">₹{service!.price * line.qty}</span>
-            </li>
-          ))}
-        </ul>
-        <div className="mt-2 flex items-center justify-between border-t pt-2 text-sm font-semibold text-slate-900">
-          <span>Total</span>
-          <span>₹{orderTotal}</span>
-        </div>
-      </div>
+      <form
+        onSubmit={handleSubmit((values) => {
+          setSummary({ values, items: resolvedLines.length, total: orderTotal });
+          setPending(values);
+        })}
+        id="checkout-form"
+        noValidate
+        className="grid gap-6"
+      >
+        <VisitPicker
+          date={chosenDate}
+          time={chosenTime}
+          onDate={(date) => setValue("date", date, { shouldValidate: date !== "" })}
+          onTime={(time) => setValue("time", time, { shouldValidate: true })}
+          dateField={register("date")}
+          dateError={errors.date?.message}
+          timeError={errors.time?.message}
+        />
+        <fieldset>
+          <legend className="mb-2.5 text-base font-bold text-slate-900">Who should we ask for?</legend>
+          <div className="grid grid-cols-2 items-start gap-3 max-[359px]:grid-cols-1">
+            <FormField id="co-name" label="Full name" error={errors.customerName?.message}>
+              <Input className="h-11" id="co-name" autoComplete="name" {...register("customerName")} />
+            </FormField>
+            <FormField id="co-mobile" label="Mobile number" error={errors.mobile?.message}>
+              <Input
+                className="h-11"
+                id="co-mobile"
+                type="tel"
+                inputMode="numeric"
+                autoComplete="tel-national"
+                placeholder="10 digit number"
+                {...register("mobile", { setValueAs: (v) => normalizeIndianMobile(String(v ?? "")) })}
+              />
+            </FormField>
+          </div>
+        </fieldset>
+        <fieldset>
+          <legend className="mb-2.5 text-base font-bold text-slate-900">Where should we come?</legend>
+          <div className="grid grid-cols-2 items-start gap-3 max-[359px]:grid-cols-1">
+            <FormField id="co-district" label="District" error={errors.serviceAreaId?.message}>
+              <select id="co-district" className={selectClass} {...register("serviceAreaId")}>
+                <option value="">Select district</option>
+                {areas.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.district}
+                  </option>
+                ))}
+              </select>
+            </FormField>
+            <FormField id="co-town" label="Town / village" error={errors.town?.message}>
+              <Input className="h-11" id="co-town" autoComplete="address-level2" {...register("town")} />
+            </FormField>
 
-      <form onSubmit={handleSubmit((values) => setPending(values))} noValidate className="grid gap-3">
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field id="co-name" label="Full name" error={errors.customerName?.message}>
-            <Input id="co-name" autoComplete="name" {...register("customerName")} />
-          </Field>
-          <Field id="co-mobile" label="Mobile number" error={errors.mobile?.message}>
-            <Input id="co-mobile" type="tel" inputMode="numeric" autoComplete="tel-national" placeholder="10 digit number" {...register("mobile", { setValueAs: (v) => normalizeIndianMobile(String(v ?? "")) })} />
-          </Field>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field id="co-date" label="Date" error={errors.date?.message}>
-            <Input id="co-date" type="date" min={today} max={maxDate} {...register("date")} />
-          </Field>
-          <Field id="co-time" label="Time" error={errors.time?.message}>
-            <select id="co-time" className={selectClass} {...register("time")}>
-              {slots.length === 0 && <option value="">No slots left today</option>}
-              {slots.map((t) => (
-                <option key={t} value={t}>
-                  {t}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field id="co-district" label="District" error={errors.serviceAreaId?.message}>
-            <select id="co-district" className={selectClass} {...register("serviceAreaId")}>
-              <option value="">Select district</option>
-              {areas.map((a) => (
-                <option key={a.id} value={a.id}>
-                  {a.district}
-                </option>
-              ))}
-            </select>
-          </Field>
-          <Field id="co-town" label="Town / village" error={errors.town?.message}>
-            <Input id="co-town" autoComplete="address-level2" {...register("town")} />
-          </Field>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <Field id="co-pincode" label="Pincode" error={errors.pincode?.message}>
-            <Input id="co-pincode" inputMode="numeric" autoComplete="postal-code" maxLength={6} {...register("pincode")} />
-          </Field>
-          <Field id="co-street" label="Street / nearby location" error={errors.streetAddress?.message}>
-            <Input id="co-street" autoComplete="street-address" {...register("streetAddress")} />
-          </Field>
-        </div>
-
+            <FormField id="co-pincode" label="Pincode" error={errors.pincode?.message}>
+              <Input className="h-11" id="co-pincode" inputMode="numeric" autoComplete="postal-code" maxLength={6} {...register("pincode")} />
+            </FormField>
+            <FormField id="co-street" label="Street / nearby location" error={errors.streetAddress?.message}>
+              <Input className="h-11" id="co-street" autoComplete="street-address" {...register("streetAddress")} />
+            </FormField>
+          </div>
+        </fieldset>
+        {repairs.map(({ service, options }) => (
+          <ProblemField
+            key={service.id}
+            id={`co-problem-${service.id}`}
+            label={
+              repairs.length > 1
+                ? `Problem with ${serviceLabel(service.serviceType, service.applianceCategory, service.applianceSubType)}`
+                : "What is the problem?"
+            }
+            options={options}
+            labelClass="mb-1 text-base font-bold text-slate-900"
+            selectClass={selectClass}
+            inputClass="h-11"
+            onChange={(text) => setProblems((all) => ({ ...all, [service.id]: text }))}
+          />
+        ))}
         <div aria-hidden="true" className="absolute -left-[9999px] h-0 w-0 overflow-hidden">
           <label>
             Leave this field empty
             <input tabIndex={-1} autoComplete="off" {...register("website")} />
           </label>
         </div>
+      </form>
 
-        <Button type="submit" size="lg" className="mt-1">
+      <aside aria-label="Your order" className="mt-6 rounded-2xl border border-blue-100 bg-blue-50 p-4 lg:sticky lg:top-24 lg:mt-0 lg:p-5">
+        <h2 className="mb-2 text-base font-bold text-slate-900">Your order</h2>
+        <ul className="grid gap-1.5 text-sm text-slate-700">
+          {resolvedLines.map(({ line, service }) => (
+            <li key={line.serviceId} className="flex min-w-0 items-start justify-between gap-3">
+              <span className="min-w-0 break-words">
+                {serviceLabel(service!.serviceType, service!.applianceCategory, service!.applianceSubType)} &times; {line.qty}
+              </span>
+              <span className="shrink-0 font-medium">{rupees(service!.price * line.qty)}</span>
+            </li>
+          ))}
+        </ul>
+        <div className="mt-3 hidden items-center justify-between border-t border-blue-200 pt-3 text-lg font-bold text-slate-900 lg:flex">
+          <span>Total</span>
+          <span>{rupees(orderTotal)}</span>
+        </div>
+        <div className="mt-3">
+          <PaymentNote repairs={repairs.length > 0} />
+        </div>
+        <Button type="submit" form="checkout-form" size="lg" className="mt-4 hidden w-full lg:flex">
           Review order
         </Button>
-      </form>
+      </aside>
+
+      <CheckoutBar total={orderTotal}>
+        <Button type="submit" form="checkout-form" size="lg">
+          Review order
+        </Button>
+      </CheckoutBar>
 
       <AlertDialog open={pending !== null}>
         <AlertDialogContent>
@@ -239,15 +281,13 @@ export default function CheckoutForm({ services, areas }: { services: ServiceIte
             <AlertDialogDescription asChild>
               <div className="grid gap-1 text-sm text-muted-foreground">
                 <span>
-                  {resolvedLines.length} {resolvedLines.length === 1 ? "item" : "items"}, ₹{orderTotal} total
+                  {summary?.items} {summary?.items === 1 ? "item" : "items"}, {rupees(summary?.total ?? 0)} total
                 </span>
+                <span>{summary && `${friendlyDay(summary.values.date)} at ${slotLabel(summary.values.time)}`}</span>
                 <span>
-                  {pending?.date} at {pending?.time}
+                  {summary?.values.streetAddress}, {summary?.values.town} {summary?.values.pincode}
                 </span>
-                <span>
-                  {pending?.streetAddress}, {pending?.town} {pending?.pincode}
-                </span>
-                <span>Mobile: {pending?.mobile}</span>
+                <span>Mobile: {summary?.values.mobile}</span>
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
@@ -256,7 +296,13 @@ export default function CheckoutForm({ services, areas }: { services: ServiceIte
             <Button variant="outline" onClick={() => setPending(null)} disabled={submitting}>
               Edit details
             </Button>
-            <AlertDialogAction onClick={(e) => { e.preventDefault(); submit(); }} disabled={submitting || (!!TURNSTILE_SITE_KEY && !turnstileToken)}>
+            <AlertDialogAction
+              onClick={(e) => {
+                e.preventDefault();
+                submit();
+              }}
+              disabled={submitting || (!!TURNSTILE_SITE_KEY && !turnstileToken)}
+            >
               {submitting ? "Placing order..." : "Confirm order"}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -282,13 +328,19 @@ export default function CheckoutForm({ services, areas }: { services: ServiceIte
                     </span>
                   ))}
                 </div>
-                <span>Keep these references. We will confirm shortly, and you can track them anytime with your mobile number.</span>
+                {confirmedRefs && <CopyReference references={confirmedRefs.map((b) => b.bookingRef)} />}
+                <span>
+                  Please save {confirmedRefs && confirmedRefs.length > 1 ? "these references" : "this reference"}. You need it to cancel, review or claim your
+                  guarantee. We will confirm shortly, and you can check the status anytime with your mobile number.
+                </span>
               </div>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter className="sm:justify-center gap-2">
             <Button variant="outline" asChild>
-              <Link href="/track">Track order</Link>
+              <Link href="/track" onClick={() => rememberTrackMobile(summary?.values.mobile ?? "")}>
+                Track order
+              </Link>
             </Button>
             <Button asChild>
               <Link href="/home">Done</Link>

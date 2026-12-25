@@ -9,10 +9,11 @@ import { canAccessStore, isOwner, storeOnlyWhere, technicianWhere, type AdminSco
 import { getMainStoreId } from "./stores";
 import { getTechnicianBalance } from "./finance";
 import { getRankThresholds } from "./reviews";
+import { IMAGE_ELSEWHERE, canShowImage } from "@/lib/storage";
 import { fail, ok, type Result } from "./result";
 
-export const MAX_PIN_ATTEMPTS = 5;
-export const LOCK_MINUTES = 15;
+const MAX_PIN_ATTEMPTS = 5;
+const LOCK_MINUTES = 15;
 
 // Compared against when the email is unknown so a missing account takes as long as a wrong PIN.
 const DUMMY_HASH = bcryptjs.hashSync("no-such-technician-pin", 10);
@@ -93,7 +94,10 @@ export async function listTechnicians(scope: AdminScope): Promise<TechnicianList
 
 // A technician outside the admin's stores does not exist for them.
 export async function getTechnician(scope: AdminScope, id: string): Promise<TechnicianDetail | null> {
-    const t = await db.technician.findFirst({ where: { id, ...storeOnlyWhere(scope) }, include: { serviceAreas: { select: { id: true } }, store: { select: { name: true } } } });
+    const t = await db.technician.findFirst({
+        where: { id, ...storeOnlyWhere(scope) },
+        include: { serviceAreas: { select: { id: true } }, store: { select: { name: true } } },
+    });
     if (!t) return null;
     return {
         id: t.id,
@@ -169,6 +173,7 @@ async function resolveStore(scope: AdminScope, wanted: string | undefined, fallb
 const uniqueEmail = (e: unknown) => e instanceof Prisma.PrismaClientKnownRequestError && e.code === "P2002";
 
 export async function createTechnician(scope: AdminScope, input: CreateTechnicianInput): Promise<Result<string>> {
+    if (!canShowImage(input.photo ?? "")) return fail("bad_image", IMAGE_ELSEWHERE);
     const store = await resolveStore(scope, input.storeId, null, input.serviceAreaIds);
     if (!store.ok) return store;
 
@@ -183,7 +188,14 @@ export async function createTechnician(scope: AdminScope, input: CreateTechnicia
             select: { id: true },
         });
         // The audit record never holds the PIN or bank details.
-        await logAudit({ actorType: "admin", actorId: scope.adminId, action: "technician.create", entity: "Technician", entityId: technician.id, after: { name: input.name, workEmail: input.workEmail, storeId: store.data } });
+        await logAudit({
+            actorType: "admin",
+            actorId: scope.adminId,
+            action: "technician.create",
+            entity: "Technician",
+            entityId: technician.id,
+            after: { name: input.name, workEmail: input.workEmail, storeId: store.data },
+        });
         return ok(technician.id);
     } catch (error) {
         if (uniqueEmail(error)) return fail("duplicate", "A technician with this work email already exists");
@@ -194,13 +206,15 @@ export async function createTechnician(scope: AdminScope, input: CreateTechnicia
 export async function updateTechnician(scope: AdminScope, id: string, input: UpdateTechnicianInput): Promise<Result<string>> {
     const before = await db.technician.findFirst({ where: { id, ...storeOnlyWhere(scope) } });
     if (!before) return fail("not_found", "Technician not found");
+    if (!canShowImage(input.photo ?? "")) return fail("bad_image", IMAGE_ELSEWHERE);
 
     // Only the owner can move a technician to another store, and only when nothing is left unsettled.
-    const wanted = isOwner(scope) ? input.storeId ?? before.storeId : before.storeId;
+    const wanted = isOwner(scope) ? (input.storeId ?? before.storeId) : before.storeId;
     const store = await resolveStore(scope, wanted, before.storeId, input.serviceAreaIds);
     if (!store.ok) return store;
     if (store.data !== before.storeId) {
-        if ((await db.booking.count({ where: { technicianId: id, status: { in: [...NOT_FINISHED] } } })) > 0) return fail("has_open_jobs", "Finish or reassign this technician's open jobs before moving them to another store");
+        if ((await db.booking.count({ where: { technicianId: id, status: { in: [...NOT_FINISHED] } } })) > 0)
+            return fail("has_open_jobs", "Finish or reassign this technician's open jobs before moving them to another store");
         if ((await getTechnicianBalance(id)) !== 0) return fail("has_balance", "Settle this technician's balance with their current store before moving them");
     }
 
@@ -230,7 +244,10 @@ export async function updateTechnician(scope: AdminScope, id: string, input: Upd
             action,
             entity: "Technician",
             entityId: id,
-            before: action === "technician.update" ? { name: before.name, workEmail: before.workEmail, isActive: before.isActive, storeId: before.storeId } : undefined,
+            before:
+                action === "technician.update"
+                    ? { name: before.name, workEmail: before.workEmail, isActive: before.isActive, storeId: before.storeId }
+                    : undefined,
             after: action === "technician.update" ? { name: input.name, workEmail: input.workEmail, isActive: input.isActive, storeId: store.data } : undefined,
         });
     }

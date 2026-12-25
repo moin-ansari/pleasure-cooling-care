@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { z } from "./z";
 
 export const ServiceAreaInputSchema = z.object({
     state: z.string().trim().min(2, "Enter the state").max(60),
@@ -7,5 +7,3 @@ export const ServiceAreaInputSchema = z.object({
     // Owner only: which store serves the city. Defaults to the main store.
     storeId: z.string().min(1).optional(),
 });
-
-export type ServiceAreaInput = z.infer<typeof ServiceAreaInputSchema>;

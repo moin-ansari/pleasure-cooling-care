@@ -1,8 +1,10 @@
+import { ratingColor } from "@/lib/ratingColor";
 import React from "react";
 import Image from "next/image";
 import { Star } from "lucide-react";
 import { CategoryIcon } from "@/components/custom/categoryIcons";
 import { CATEGORY_LABELS } from "@/constants/appliances";
+import { TEAM } from "@/constants/about";
 import type { PublicTechnician } from "@/lib/domain/technicians";
 
 const RANK_STYLE: Record<PublicTechnician["rank"], string> = {
@@ -19,12 +21,12 @@ export default function OurProfessionals({ technicians }: { technicians: PublicT
   if (technicians.length === 0) return null;
 
   return (
-    <section aria-labelledby="professionals-heading" className="px-2 py-8 sm:px-4">
-      <h2 id="professionals-heading" className="mb-1 text-center text-2xl font-bold text-slate-900">
+    <section aria-labelledby="professionals-heading" className="page">
+      <h2 id="professionals-heading" className="section-title mb-1">
         Meet our professionals
       </h2>
-      <p className="mb-5 text-center text-sm text-muted-foreground">Background-verified technicians, trained on every appliance we service</p>
-      <div className="mx-auto grid max-w-3xl grid-cols-2 gap-3 sm:grid-cols-3">
+      <p className="mb-4 text-sm text-muted-foreground">Background-verified technicians. {TEAM.short}.</p>
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4">
         {technicians.map((t) => (
           <div key={t.id} className="flex flex-col items-center rounded-2xl border border-slate-100 bg-white p-3 text-center shadow-sm">
             <div className="relative mb-2 h-16 w-16 shrink-0 overflow-hidden rounded-full border bg-slate-100">
@@ -35,10 +37,10 @@ export default function OurProfessionals({ technicians }: { technicians: PublicT
               )}
             </div>
             <p className="truncate text-sm font-semibold text-slate-900">{t.name}</p>
-            <span className={`mt-1 rounded px-1.5 py-0.5 text-[10px] font-medium ${RANK_STYLE[t.rank]}`}>{RANK_LABEL[t.rank]}</span>
+            <span className={`mt-1 rounded px-1.5 py-0.5 text-xs font-medium ${RANK_STYLE[t.rank]}`}>{RANK_LABEL[t.rank]}</span>
             {t.ratingCount > 0 && (
               <p className="mt-1 flex items-center gap-1 text-xs text-slate-600">
-                <Star className="h-3 w-3 fill-amber-500 text-amber-500" aria-hidden="true" />
+                <Star className={`h-3 w-3 fill-current ${ratingColor(t.averageRating)}`} aria-hidden="true" />
                 {t.averageRating.toFixed(1)}
               </p>
             )}

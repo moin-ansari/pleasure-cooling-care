@@ -14,12 +14,25 @@ const shared = {
 
 describe("BookingBatchInputSchema", () => {
     it("accepts a cart within the per-line and total-unit caps", () => {
-        const result = BookingBatchInputSchema.safeParse({ ...shared, items: [{ serviceId: "s1", qty: 5 }, { serviceId: "s2", qty: 5 }] });
+        const result = BookingBatchInputSchema.safeParse({
+            ...shared,
+            items: [
+                { serviceId: "s1", qty: 5 },
+                { serviceId: "s2", qty: 5 },
+            ],
+        });
         expect(result.success).toBe(true);
     });
 
     it("rejects a cart over the total-unit cap even if each line is within its own limit", () => {
-        const result = BookingBatchInputSchema.safeParse({ ...shared, items: [{ serviceId: "s1", qty: 5 }, { serviceId: "s2", qty: 5 }, { serviceId: "s3", qty: 1 }] });
+        const result = BookingBatchInputSchema.safeParse({
+            ...shared,
+            items: [
+                { serviceId: "s1", qty: 5 },
+                { serviceId: "s2", qty: 5 },
+                { serviceId: "s3", qty: 1 },
+            ],
+        });
         expect(result.success).toBe(false);
     });
 

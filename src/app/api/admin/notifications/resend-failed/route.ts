@@ -9,7 +9,15 @@ export async function POST(request: NextRequest) {
         const scope = await getAdminScope(request);
         if (!scope) return unauthorizedResponse();
         const data = await resendAllFailed(scope);
-        await logAudit({ actorType: "admin", actorId: scope.adminId, action: "notification.resendAll", entity: "NotificationLog", entityId: "bulk", before: {}, after: data });
+        await logAudit({
+            actorType: "admin",
+            actorId: scope.adminId,
+            action: "notification.resendAll",
+            entity: "NotificationLog",
+            entityId: "bulk",
+            before: {},
+            after: data,
+        });
         const message = data.tried === 0 ? "No failed messages" : `${data.sent} of ${data.tried} sent`;
         return NextResponse.json({ status: "success", message, data });
     } catch (error) {

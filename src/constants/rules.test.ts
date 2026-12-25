@@ -39,7 +39,7 @@ describe("sms templates", () => {
 
     it("fills the values in order", () => {
         expect(renderSms("TECHNICIAN_REMOVED", ["PCC-ABC123", "https://x.test"])).toBe(
-            "Booking PCC-ABC123 is no longer assigned to you. Please check your job list: https://x.test"
+            "Booking PCC-ABC123 is no longer assigned to you. Please check your job list: https://x.test",
         );
     });
 });

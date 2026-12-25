@@ -12,7 +12,7 @@ export default function NotFound() {
           Go to home
         </Link>
         <Link href="/track" className="rounded-md border px-5 py-2.5 text-sm font-medium">
-          Track a booking
+          Track & claim
         </Link>
       </div>
       <a href={`tel:+91${BUSINESS.phone}`} className="text-sm text-blue-700 underline">

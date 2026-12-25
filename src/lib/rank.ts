@@ -1,6 +1,6 @@
 export type RankValue = "BRONZE" | "SILVER" | "GOLD" | "DIAMOND";
 
-export interface Tier {
+interface Tier {
     minJobs: number;
     minRating: number;
 }

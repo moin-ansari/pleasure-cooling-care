@@ -18,7 +18,7 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "Cooling Care", statusBarStyle: "default" },
   metadataBase: new URL(SITE_URL),
   title: { default: "Pleasure Cooling Care", template: "%s | Pleasure Cooling Care" },
-  description: "AC, refrigerator, washing machine and geyser repair and installation at your home.",
+  description: "AC, refrigerator, washing machine and geyser service at your home.",
   openGraph: {
     type: "website",
     siteName: "Pleasure Cooling Care",
@@ -35,7 +35,7 @@ export default function RootLayout({
     <html lang="en">
       <body className={inter.className}>
         {children}
-        <Toaster/>
+        <Toaster />
         <RegisterServiceWorker />
       </body>
     </html>

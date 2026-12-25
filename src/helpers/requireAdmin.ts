@@ -1,20 +1,31 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
 import type { AdminScope } from "@/lib/scope";
-import { getDataFromToken } from "./getDataFromToken";
+import { getDataFromToken, passwordVersionOf } from "./getDataFromToken";
 
-export const CITY_HEADER = "x-admin-city";
+const CITY_HEADER = "x-admin-city";
 
 // The admin behind a valid session, with what they may see. The token is verified before any database work so
-// unauthenticated requests never reach the database. Switched-off admins and co-admins without a store get nothing.
+// unauthenticated requests never reach the database. Switched-off admins, co-admins without a store
+// and logins from before a password change get nothing.
 export async function getAdminScope(request: NextRequest): Promise<AdminScope | null> {
     try {
-        const userId = getDataFromToken(request);
+        const login = getDataFromToken(request);
         const user = await db.adminUser.findUnique({
-            where: { id: userId },
-            select: { id: true, isAdmin: true, isActive: true, role: true, storeId: true, name: true, email: true, store: { select: { isActive: true } } },
+            where: { id: login.id },
+            select: {
+                id: true,
+                password: true,
+                isAdmin: true,
+                isActive: true,
+                role: true,
+                storeId: true,
+                name: true,
+                email: true,
+                store: { select: { isActive: true } },
+            },
         });
-        if (!user || !user.isAdmin || !user.isActive) return null;
+        if (!user || !user.isAdmin || !user.isActive || passwordVersionOf(user.password) !== login.passwordVersion) return null;
         if (user.role === "CO_ADMIN" && (!user.storeId || !user.store?.isActive)) return null;
 
         const storeIds = user.role === "OWNER" ? null : [user.storeId!];
@@ -45,9 +56,4 @@ export function unauthorizedResponse() {
 
 export function forbiddenResponse() {
     return NextResponse.json({ status: "error", message: "Only the owner can do this" }, { status: 403 });
-}
-
-// Returns null when the request carries a valid admin session, otherwise a 401 response to return as-is.
-export async function requireAdmin(request: NextRequest): Promise<NextResponse | null> {
-    return (await getAdminId(request)) ? null : unauthorizedResponse();
 }

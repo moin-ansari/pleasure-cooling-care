@@ -19,7 +19,9 @@ export async function getAdminSettings(scope: AdminScope): Promise<AdminSettings
     const [row, t, store] = await Promise.all([
         db.settings.findUnique({ where: { id: 1 }, select: { cancelBlockedFrom: true } }),
         getRankThresholds(),
-        scope.storeIds ? db.store.findUnique({ where: { id: scope.storeIds[0] }, select: { id: true, name: true, adminAlertPhone: true } }) : db.store.findFirst({ where: { isMain: true }, select: { id: true, name: true, adminAlertPhone: true } }),
+        scope.storeIds
+            ? db.store.findUnique({ where: { id: scope.storeIds[0] }, select: { id: true, name: true, adminAlertPhone: true } })
+            : db.store.findFirst({ where: { isMain: true }, select: { id: true, name: true, adminAlertPhone: true } }),
     ]);
     const cutoff = row?.cancelBlockedFrom;
     return {
@@ -36,8 +38,20 @@ export async function updateCancelCutoff(scope: AdminScope, raw: unknown): Promi
     const parsed = CancelCutoffSchema.safeParse(raw);
     if (!parsed.success) return fail("invalid", "Choose when customers can no longer cancel");
     const before = (await getAdminSettings(scope)).cancelBlockedFrom;
-    await db.settings.upsert({ where: { id: 1 }, update: { cancelBlockedFrom: parsed.data.cancelBlockedFrom }, create: { id: 1, cancelBlockedFrom: parsed.data.cancelBlockedFrom } });
-    await logAudit({ actorType: "admin", actorId: adminId, action: "settings.cancelCutoff", entity: "Settings", entityId: "1", before: { cancelBlockedFrom: before }, after: parsed.data });
+    await db.settings.upsert({
+        where: { id: 1 },
+        update: { cancelBlockedFrom: parsed.data.cancelBlockedFrom },
+        create: { id: 1, cancelBlockedFrom: parsed.data.cancelBlockedFrom },
+    });
+    await logAudit({
+        actorType: "admin",
+        actorId: adminId,
+        action: "settings.cancelCutoff",
+        entity: "Settings",
+        entityId: "1",
+        before: { cancelBlockedFrom: before },
+        after: parsed.data,
+    });
     return ok(parsed.data);
 }
 

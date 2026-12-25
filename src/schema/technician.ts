@@ -1,8 +1,8 @@
-import { z } from "zod";
+import { z } from "./z";
 import { APPLIANCE_CATEGORIES } from "@/constants/appliances";
 
 // Six to ten digits. Longer than a phone unlock PIN because it guards a work account.
-export const PinSchema = z.string().regex(/^\d{6,10}$/, "PIN must be 6 to 10 digits");
+const PinSchema = z.string().regex(/^\d{6,10}$/, "PIN must be 6 to 10 digits");
 
 const optionalText = (max: number) =>
     z
@@ -14,7 +14,7 @@ const optionalText = (max: number) =>
 
 const optionalInt = (min: number, max: number, label: string) =>
     z
-        .number({ invalid_type_error: `Enter a valid ${label}` })
+        .number({ error: `Enter a valid ${label}` })
         .int(`Whole numbers only`)
         .min(min, `${label} must be at least ${min}`)
         .max(max, `${label} must be at most ${max}`)
@@ -44,17 +44,15 @@ const TechnicianBase = z.object({
     accountNumber: z
         .string()
         .trim()
-        .regex(/^\d{6,20}$/, "Account number should be 6 to 20 digits")
+        .regex(/^(\d{6,20})?$/, "Account number should be 6 to 20 digits")
         .optional()
-        .or(z.literal(""))
         .transform((v) => (v ? v : undefined)),
     ifsc: z
         .string()
         .trim()
         .toUpperCase()
-        .regex(/^[A-Z]{4}0[A-Z0-9]{6}$/, "IFSC looks wrong (example: SBIN0001234)")
+        .regex(/^([A-Z]{4}0[A-Z0-9]{6})?$/, "IFSC looks wrong (example: SBIN0001234)")
         .optional()
-        .or(z.literal(""))
         .transform((v) => (v ? v : undefined)),
     idType: optionalText(40),
     idNumber: optionalText(40),
@@ -66,7 +64,11 @@ const TechnicianBase = z.object({
 export const CreateTechnicianSchema = TechnicianBase.extend({ pin: PinSchema });
 
 export const UpdateTechnicianSchema = TechnicianBase.extend({
-    newPin: PinSchema.optional().or(z.literal("")).transform((v) => (v ? v : undefined)),
+    newPin: z
+        .string()
+        .regex(/^(\d{6,10})?$/, "PIN must be 6 to 10 digits")
+        .optional()
+        .transform((v) => (v ? v : undefined)),
     unlock: z.boolean().optional(),
 });
 

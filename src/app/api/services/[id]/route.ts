@@ -6,7 +6,7 @@ import { isOwner } from "@/lib/scope";
 import { STOREFRONT_TAG } from "@/lib/storefront";
 import * as Sentry from "@sentry/nextjs";
 
-type Context = { params: { id: string } };
+type Context = { params: Promise<{ id: string }> };
 
 const statusFor = (code: string) => (code === "not_found" ? 404 : code === "duplicate" || code === "in_use" ? 409 : 400);
 
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest, { params }: Context) {
     try {
         if (!(await getAdminId(request))) return unauthorizedResponse();
 
-        const service = await getService(params.id);
+        const service = await getService((await params).id);
         if (!service) return NextResponse.json({ status: "error", message: "Service not found" }, { status: 404 });
 
         return NextResponse.json({ status: "success", data: service });
@@ -32,7 +32,7 @@ export async function PUT(request: NextRequest, { params }: Context) {
         if (!isOwner(scope)) return forbiddenResponse();
         const adminId = scope.adminId;
 
-        const result = await updateService(params.id, adminId, await request.json());
+        const result = await updateService((await params).id, adminId, await request.json());
         if (!result.ok) return NextResponse.json({ status: "error", code: result.code, message: result.message }, { status: statusFor(result.code) });
 
         revalidateTag(STOREFRONT_TAG);
@@ -52,7 +52,7 @@ export async function PATCH(request: NextRequest, { params }: Context) {
         if (!isOwner(scope)) return forbiddenResponse();
         const adminId = scope.adminId;
 
-        const result = await patchService(params.id, adminId, await request.json());
+        const result = await patchService((await params).id, adminId, await request.json());
         if (!result.ok) return NextResponse.json({ status: "error", code: result.code, message: result.message }, { status: statusFor(result.code) });
 
         revalidateTag(STOREFRONT_TAG);
@@ -71,7 +71,7 @@ export async function DELETE(request: NextRequest, { params }: Context) {
         if (!isOwner(scope)) return forbiddenResponse();
         const adminId = scope.adminId;
 
-        const result = await deleteService(params.id, adminId);
+        const result = await deleteService((await params).id, adminId);
         if (!result.ok) return NextResponse.json({ status: "error", code: result.code, message: result.message }, { status: statusFor(result.code) });
 
         revalidateTag(STOREFRONT_TAG);

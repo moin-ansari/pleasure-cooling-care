@@ -26,27 +26,36 @@ export default function CustomerExperience({
   completedJobs: number;
   areaCount: number;
 }) {
+  if (reviews.length > 0) {
+    return (
+      <ReviewsSection
+        reviews={reviews}
+        summary={summary}
+        facts={[
+          { label: "Jobs completed", value: compact(completedJobs) },
+          { label: "Technicians", value: "Verified" },
+          { label: areaCount === 1 ? "City covered" : "Cities covered", value: String(areaCount) },
+        ]}
+      />
+    );
+  }
+
+  // Before the first review there is no rating to show, so only the facts.
   return (
-    <section aria-labelledby="experience-heading" className="bg-slate-50 px-2 py-8 sm:px-4">
-      <h2 id="experience-heading" className="mb-5 text-center text-2xl font-bold text-slate-900">
+    <section aria-labelledby="experience-heading" className="page">
+      <h2 id="experience-heading" className="section-title mb-4">
         Trusted by customers near you
       </h2>
-      <div className="mx-auto grid max-w-2xl grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
         <Stat Icon={CheckCircle2} value={compact(completedJobs)} label="Jobs completed" />
-        <Stat Icon={Star} value={summary.count > 0 ? summary.average.toFixed(1) : "New"} label={summary.count > 0 ? `${compact(summary.count)} reviews` : "No reviews yet"} />
+        <Stat Icon={Star} value="New" label="No reviews yet" />
         <Stat Icon={ShieldCheck} value="Verified" label="Background-checked technicians" />
         <Stat Icon={MapPinned} value={areaCount} label={areaCount === 1 ? "City covered" : "Cities covered"} />
       </div>
 
-      {reviews.length > 0 ? (
-        <div className="mt-6">
-          <ReviewsSection reviews={reviews} summary={summary} heading="What our customers say" />
-        </div>
-      ) : (
-        <p className="mt-6 flex items-center justify-center gap-2 text-sm text-muted-foreground">
-          <Stars value={0} /> Be the first to leave a review after your service.
-        </p>
-      )}
+      <p className="mt-4 flex items-center gap-2 text-sm text-muted-foreground">
+        <Stars value={0} /> Be the first to leave a review after your service.
+      </p>
     </section>
   );
 }

@@ -1,3 +1,7 @@
+// Hidden until the reward is decided. Turn on to bring back the home banner, the footer link and the /refer page, and move
+// "/refer" from REDIRECTS to SCREENS in tests/browser/screens.spec.ts.
+export const REFER_ENABLED: boolean = false;
+
 export const BUSINESS = {
     name: "Pleasure Cooling Care",
     phone: "6395197294",

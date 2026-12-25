@@ -14,6 +14,9 @@ export type ActivityGroupKey = (typeof ACTIVITY_GROUPS)[number]["key"];
 
 const LABELS: Record<string, string> = {
     "booking.assign": "Assigned a booking",
+    "booking.edit": "Changed a booking's details",
+    "booking.note": "Added a note to a booking",
+    "booking.reassignRequest": "Asked for someone else to take a job",
     "booking.reassign": "Reassigned a booking",
     "booking.arrivalChange": "Changed a visit time",
     "booking.cancel": "Cancelled a booking",
@@ -34,6 +37,11 @@ const LABELS: Record<string, string> = {
     "technician.update": "Changed a technician",
     "technician.delete": "Deleted a technician",
     "technician.pinReset": "Reset a technician's PIN",
+    "technician.available": "Marked a day as working",
+    "technician.unavailable": "Marked a day off",
+    "technician.idProofUpload": "Added a technician's ID document",
+    "technician.idProofView": "Opened a technician's ID document",
+    "technician.idProofRemove": "Removed a technician's ID document",
     "technician.unlock": "Unlocked a technician",
     "coAdmin.create": "Added a co-admin",
     "coAdmin.update": "Changed a co-admin",

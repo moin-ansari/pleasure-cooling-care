@@ -13,7 +13,7 @@ export function computeCommission(laborAmount: number, terms: CommissionTerms): 
 }
 
 export const rupees = (n: number): string =>
-    `₹${n.toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
+    `${n < 0 ? "-" : ""}₹${Math.abs(n).toLocaleString("en-IN", { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 })}`;
 
 export interface StoreTerms extends CommissionTerms {
     // The part of ratePercent that goes to the owner. The flat amount always goes to the owner.

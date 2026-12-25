@@ -9,8 +9,6 @@ import { fail, ok, type Result } from "./result";
 
 const num = (d: Prisma.Decimal | null | undefined): number => (d ? Number(d) : 0);
 
-export const MAIN_STORE_NAME = "Main store";
-
 // ---------- money terms ----------
 
 export interface TermsForJob extends StoreTerms {
@@ -19,7 +17,10 @@ export interface TermsForJob extends StoreTerms {
 
 // What a technician pays on a job in this store. A free guarantee re-service earns nothing.
 export async function getStoreTerms(storeId: string, isWarrantyRedo = false): Promise<TermsForJob> {
-    const s = await db.store.findUnique({ where: { id: storeId }, select: { isMain: true, technicianRatePercent: true, ownerRatePercent: true, flatAmount: true } });
+    const s = await db.store.findUnique({
+        where: { id: storeId },
+        select: { isMain: true, technicianRatePercent: true, ownerRatePercent: true, flatAmount: true },
+    });
     const isMain = s?.isMain ?? false;
     if (isWarrantyRedo || !s) return { ratePercent: 0, ownerRatePercent: 0, flatAmount: 0, isMain };
     const ratePercent = num(s.technicianRatePercent);
@@ -31,12 +32,6 @@ export async function getMainStoreId(): Promise<string> {
     const main = await db.store.findFirst({ where: { isMain: true }, select: { id: true } });
     if (!main) throw new Error("The main store is missing");
     return main.id;
-}
-
-// What the store owes the owner right now.
-export async function getStoreBalance(storeId: string): Promise<number> {
-    const sum = await db.storeLedgerEntry.aggregate({ _sum: { amount: true }, where: { storeId } });
-    return round2(num(sum._sum.amount));
 }
 
 // ---------- reading ----------
@@ -81,7 +76,7 @@ export async function listStores(scope: AdminScope): Promise<StoreItem[]> {
         cities: s.areas,
         admins: s.admins,
         technicianCount: s._count.technicians,
-        owesOwner: s.isMain ? 0 : owes.get(s.id) ?? 0,
+        owesOwner: s.isMain ? 0 : (owes.get(s.id) ?? 0),
     }));
 }
 
@@ -98,7 +93,13 @@ export async function createStore(scope: AdminScope, raw: unknown): Promise<Resu
 
     try {
         const store = await db.store.create({
-            data: { name: v.name, technicianRatePercent: v.technicianRatePercent.toFixed(2), ownerRatePercent: v.ownerRatePercent.toFixed(2), flatAmount: v.flatAmount.toFixed(2), adminAlertPhone: v.adminAlertPhone || null },
+            data: {
+                name: v.name,
+                technicianRatePercent: v.technicianRatePercent.toFixed(2),
+                ownerRatePercent: v.ownerRatePercent.toFixed(2),
+                flatAmount: v.flatAmount.toFixed(2),
+                adminAlertPhone: v.adminAlertPhone || null,
+            },
         });
         await logAudit({ actorType: "admin", actorId: scope.adminId, action: "store.create", entity: "Store", entityId: store.id, after: v });
         return ok({ id: store.id });
@@ -138,7 +139,13 @@ export async function updateStore(scope: AdminScope, storeId: string, raw: unkno
             action: "store.update",
             entity: "Store",
             entityId: storeId,
-            before: { name: before.name, technicianRatePercent: num(before.technicianRatePercent), ownerRatePercent: num(before.ownerRatePercent), flatAmount: num(before.flatAmount), isActive: before.isActive },
+            before: {
+                name: before.name,
+                technicianRatePercent: num(before.technicianRatePercent),
+                ownerRatePercent: num(before.ownerRatePercent),
+                flatAmount: num(before.flatAmount),
+                isActive: before.isActive,
+            },
             after: v,
         });
         return ok({ id: storeId });
@@ -158,7 +165,15 @@ export async function updateStoreAlertPhone(scope: AdminScope, storeId: string, 
     if (!store) return fail("not_found", "Store not found");
     const phone = parsed.data.adminAlertPhone || null;
     await db.store.update({ where: { id: storeId }, data: { adminAlertPhone: phone } });
-    await logAudit({ actorType: "admin", actorId: scope.adminId, action: "store.alertPhone", entity: "Store", entityId: storeId, before: { adminAlertPhone: store.adminAlertPhone }, after: { adminAlertPhone: phone } });
+    await logAudit({
+        actorType: "admin",
+        actorId: scope.adminId,
+        action: "store.alertPhone",
+        entity: "Store",
+        entityId: storeId,
+        before: { adminAlertPhone: store.adminAlertPhone },
+        after: { adminAlertPhone: phone },
+    });
     return ok({ adminAlertPhone: phone });
 }
 
@@ -169,7 +184,10 @@ export async function assignCityToStore(scope: AdminScope, areaId: string, raw: 
     const parsed = AssignCitySchema.safeParse(raw);
     if (!parsed.success) return fail("invalid", parsed.error.issues[0].message);
 
-    const [area, store] = await Promise.all([db.serviceArea.findUnique({ where: { id: areaId } }), db.store.findFirst({ where: { id: parsed.data.storeId, isActive: true } })]);
+    const [area, store] = await Promise.all([
+        db.serviceArea.findUnique({ where: { id: areaId } }),
+        db.store.findFirst({ where: { id: parsed.data.storeId, isActive: true } }),
+    ]);
     if (!area) return fail("not_found", "City not found");
     if (!store) return fail("not_found", "Store not found");
     if (area.storeId === store.id) return ok({ techniciansUpdated: 0 });
@@ -179,7 +197,15 @@ export async function assignCityToStore(scope: AdminScope, areaId: string, raw: 
         db.serviceArea.update({ where: { id: areaId }, data: { storeId: store.id } }),
         ...others.map((t) => db.technician.update({ where: { id: t.id }, data: { serviceAreas: { disconnect: { id: areaId } } } })),
     ]);
-    await logAudit({ actorType: "admin", actorId: scope.adminId, action: "store.assignCity", entity: "ServiceArea", entityId: areaId, before: { storeId: area.storeId }, after: { storeId: store.id, techniciansUpdated: others.length } });
+    await logAudit({
+        actorType: "admin",
+        actorId: scope.adminId,
+        action: "store.assignCity",
+        entity: "ServiceArea",
+        entityId: areaId,
+        before: { storeId: area.storeId },
+        after: { storeId: store.id, techniciansUpdated: others.length },
+    });
     return ok({ techniciansUpdated: others.length });
 }
 
@@ -196,9 +222,24 @@ export async function createCoAdmin(scope: AdminScope, raw: unknown): Promise<Re
 
     try {
         const admin = await db.adminUser.create({
-            data: { email: v.email, name: v.name, phone: v.phone || null, password: await bcryptjs.hash(v.password, 10), isAdmin: true, role: "CO_ADMIN", storeId: store.id },
+            data: {
+                email: v.email,
+                name: v.name,
+                phone: v.phone || null,
+                password: await bcryptjs.hash(v.password, 10),
+                isAdmin: true,
+                role: "CO_ADMIN",
+                storeId: store.id,
+            },
         });
-        await logAudit({ actorType: "admin", actorId: scope.adminId, action: "coAdmin.create", entity: "AdminUser", entityId: admin.id, after: { email: v.email, name: v.name, storeId: store.id } });
+        await logAudit({
+            actorType: "admin",
+            actorId: scope.adminId,
+            action: "coAdmin.create",
+            entity: "AdminUser",
+            entityId: admin.id,
+            after: { email: v.email, name: v.name, storeId: store.id },
+        });
         return ok({ id: admin.id });
     } catch (error) {
         if (isUnique(error)) return fail("duplicate", "An admin with this email already exists");
@@ -219,7 +260,13 @@ export async function updateCoAdmin(scope: AdminScope, adminId: string, raw: unk
 
     await db.adminUser.update({
         where: { id: adminId },
-        data: { name: v.name, phone: v.phone || null, isActive: v.isActive, storeId: store.id, ...(v.newPassword ? { password: await bcryptjs.hash(v.newPassword, 10) } : {}) },
+        data: {
+            name: v.name,
+            phone: v.phone || null,
+            isActive: v.isActive,
+            storeId: store.id,
+            ...(v.newPassword ? { password: await bcryptjs.hash(v.newPassword, 10) } : {}),
+        },
     });
     await logAudit({
         actorType: "admin",

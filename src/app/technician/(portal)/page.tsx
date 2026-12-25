@@ -1,15 +1,16 @@
 "use client";
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import toast from "react-hot-toast";
 import AvailabilityCard from "@/components/custom/technician/AvailabilityCard";
 import JobStatusBadge from "@/components/custom/technician/JobStatusBadge";
-import { techFetch } from "@/components/custom/technician/techFetch";
+import Waiting from "@/components/custom/data/Waiting";
+import { useApi } from "@/components/custom/data/useApi";
 import { friendlyDay } from "@/components/custom/technician/techFormat";
 import CategoryTabs from "@/components/custom/CategoryTabs";
 import { CategoryBadge } from "@/components/custom/categoryIcons";
 import { CATEGORY_LABELS, type ApplianceCategoryValue, type CategoryFilter } from "@/constants/appliances";
 import type { JobListItem } from "@/lib/domain/technicianJobs";
+import { placeLabel, serviceLabel, slotLabel } from "@/lib/words";
 
 type Buckets = { upcoming: JobListItem[]; ongoing: JobListItem[]; completed: JobListItem[] };
 type Tab = keyof Buckets;
@@ -21,27 +22,15 @@ const TABS: { key: Tab; label: string }[] = [
 ];
 
 export default function JobsPage() {
-  const [jobs, setJobs] = useState<Buckets | null>(null);
+  const { data: jobs } = useApi<Buckets>("/api/technician/jobs", { fail: "Could not load jobs" });
   const [tab, setTab] = useState<Tab | null>(null);
   const [category, setCategory] = useState<CategoryFilter>("all");
 
-  const load = useCallback(async () => {
-    try {
-      const json = await techFetch("/api/technician/jobs");
-      if (json.status === "success") {
-        setJobs(json.data);
-        setTab((current) => current ?? (json.data.ongoing.length ? "ongoing" : "upcoming"));
-      } else {
-        toast.error(json.message || "Could not load jobs");
-      }
-    } catch {
-      // session errors are handled in techFetch
-    }
-  }, []);
-
+  // Opens on the job in hand, if there is one. Stays on the chosen list when the jobs are read again.
+  const firstTab = jobs && (jobs.ongoing.length ? "ongoing" : "upcoming");
   useEffect(() => {
-    load();
-  }, [load]);
+    if (firstTab) setTab((current) => current ?? firstTab);
+  }, [firstTab]);
 
   const categoryCounts = useMemo(() => {
     const counts = { AC: 0, REFRIGERATOR: 0, WASHING_MACHINE: 0, GEYSER: 0 } as Record<ApplianceCategoryValue, number>;
@@ -50,14 +39,18 @@ export default function JobsPage() {
   }, [jobs, tab]);
 
   if (!jobs || !tab) {
-    return <p className="py-10 text-center text-muted-foreground">Loading your jobs...</p>;
+    return (
+      <Waiting>
+        <p className="py-10 text-center text-muted-foreground">Loading your jobs...</p>
+      </Waiting>
+    );
   }
 
   const list = jobs[tab].filter((job) => category === "all" || job.applianceCategory === category);
 
   return (
     <div>
-      <h1 className="mb-3 text-xl font-bold">My jobs</h1>
+      <h1 className="mb-3 text-xl font-semibold md:text-2xl">My jobs</h1>
 
       <AvailabilityCard />
 
@@ -68,9 +61,9 @@ export default function JobsPage() {
             role="tab"
             aria-selected={tab === key}
             onClick={() => setTab(key)}
-            className={`min-h-[44px] rounded-md text-sm font-medium ${tab === key ? "bg-blue-800 text-white" : "text-muted-foreground"}`}
+            className={`min-h-[44px] rounded-md text-sm font-medium ${tab === key ? "bg-blue-700 text-white" : "text-muted-foreground"}`}
           >
-            {label} <span className="opacity-80">({jobs[key].length})</span>
+            {label} <span className="font-normal">({jobs[key].length})</span>
           </button>
         ))}
       </div>
@@ -88,7 +81,7 @@ export default function JobsPage() {
                 : "No completed jobs yet."}
         </p>
       ) : (
-        <ul className="grid gap-3">
+        <ul className="grid gap-3 lg:grid-cols-2">
           {list.map((job) => (
             <li key={job.id}>
               <Link href={`/technician/jobs/${job.id}`} className="flex items-start gap-3 rounded-lg border bg-background p-4 shadow-sm active:bg-muted">
@@ -96,19 +89,15 @@ export default function JobsPage() {
                 <div className="min-w-0 flex-1">
                   <div className="mb-2 flex items-center justify-between gap-2">
                     <JobStatusBadge status={job.status} />
-                    {job.isWarrantyRedo && <span className="text-xs font-medium text-purple-700">Free re-service</span>}
+                    {job.isWarrantyRedo && <span className="text-xs font-medium text-green-700">Free re-service</span>}
                     {job.reassignRequested && <span className="text-xs font-medium text-red-700">Waiting for the office</span>}
                   </div>
                   <p className="text-lg font-semibold">
-                    {friendlyDay(job.date)}, {job.time}
+                    {friendlyDay(job.date)}, {slotLabel(job.time)}
                   </p>
                   <p className="font-medium">{job.customerName}</p>
-                  <p className="text-sm text-muted-foreground">
-                    {job.serviceType} &middot; {CATEGORY_LABELS[job.applianceCategory]} ({job.applianceSubType})
-                  </p>
-                  <p className="text-sm text-muted-foreground">
-                    {job.town}, {job.district}
-                  </p>
+                  <p className="text-sm text-muted-foreground">{serviceLabel(job.serviceType, job.applianceCategory, job.applianceSubType)}</p>
+                  <p className="text-sm text-muted-foreground">{placeLabel(job.town, job.district)}</p>
                 </div>
               </Link>
             </li>

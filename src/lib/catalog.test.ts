@@ -19,9 +19,19 @@ describe("bulkPrice", () => {
 });
 
 describe("catalog schemas", () => {
-    const base = { applianceCategory: "AC", applianceSubTypes: ["Split", "Window"], serviceType: "AC Repair", price: 299, warrantyDurationDays: 10, image: "", desc: ["Free visit"], isActive: true };
+    const base = {
+        applianceCategory: "AC",
+        applianceSubTypes: ["Split", "Window"],
+        serviceType: "AC Repair",
+        price: 299,
+        warrantyDurationDays: 10,
+        image: "",
+        desc: ["Free visit"],
+        isActive: true,
+    };
     it("accepts a service for several types", () => expect(ServiceCreateSchema.safeParse(base).success).toBe(true));
-    it("rejects a type that does not belong to the appliance", () => expect(ServiceCreateSchema.safeParse({ ...base, applianceSubTypes: ["Top Load"] }).success).toBe(false));
+    it("rejects a type that does not belong to the appliance", () =>
+        expect(ServiceCreateSchema.safeParse({ ...base, applianceSubTypes: ["Top Load"] }).success).toBe(false));
     it("needs at least one type", () => expect(ServiceCreateSchema.safeParse({ ...base, applianceSubTypes: [] }).success).toBe(false));
     it("rejects fractional and negative prices", () => {
         expect(ServiceCreateSchema.safeParse({ ...base, price: 299.5 }).success).toBe(false);

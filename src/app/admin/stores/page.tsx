@@ -1,34 +1,30 @@
 "use client";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
-import { Building2, ChevronRight, MapPin, Plus, UserPlus, Users } from "lucide-react";
+import { ChevronRight, MapPin, Plus, UserPlus, Users } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { useAdmin } from "@/components/custom/admin/AdminContext";
-import { EmptyState, ListSkeleton, PageTitle } from "@/components/custom/admin/ui";
+import { useApi, useSave } from "@/components/custom/data/useApi";
+import { asNumber, asTrimmed, useZodForm } from "@/components/custom/data/useZodForm";
+import Field from "@/components/custom/admin/Field";
+import { EmptyState, ListSkeleton, PageTitle, Tag } from "@/components/custom/admin/ui";
 import { rupees } from "@/lib/money";
+import { CoAdminCreateSchema, CoAdminUpdateSchema, StoreInputSchema, StoreUpdateSchema } from "@/schema/stores";
 import type { StoreItem } from "@/lib/domain/stores";
 
 type Admin = StoreItem["admins"][number];
-
-async function send(url: string, method: string, body: object) {
-  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
-  return res.json();
-}
-
-function Field({ id, label, hint, children }: { id: string; label: string; hint?: string; children: React.ReactNode }) {
-  return (
-    <div className="grid gap-1">
-      <label htmlFor={id} className="text-xs font-medium text-slate-700">
-        {label}
-      </label>
-      {children}
-      {hint && <p className="text-[11px] text-slate-500">{hint}</p>}
-    </div>
-  );
-}
+type StoreValues = {
+  name: string;
+  technicianRatePercent: number;
+  ownerRatePercent: number;
+  flatAmount: number;
+  adminAlertPhone?: string;
+  isActive?: boolean;
+};
+type CoAdminValues = { name: string; email?: string; phone?: string; password?: string; newPassword?: string; isActive?: boolean; storeId: string };
 
 const terms = (s: StoreItem) => {
   const flat = s.flatAmount > 0 ? ` + ${rupees(s.flatAmount)}` : "";
@@ -37,104 +33,164 @@ const terms = (s: StoreItem) => {
     : `Technicians pay ${s.technicianRatePercent}%${flat}. You get ${s.ownerRatePercent}%${flat}, the store keeps ${(s.technicianRatePercent - s.ownerRatePercent).toFixed(2).replace(/\.?0+$/, "")}%.`;
 };
 
+function StoreForm({ store, onDone }: { store?: StoreItem; onDone: () => void }) {
+  const isMain = store?.isMain ?? false;
+  const technicianRatePercent = store?.technicianRatePercent ?? 20;
+  const form = useZodForm<StoreValues, StoreValues>(store ? StoreUpdateSchema : StoreInputSchema, {
+    name: store?.name ?? "",
+    technicianRatePercent,
+    // In the owner's own store everything the technicians pay is the owner's, so the two always match.
+    ownerRatePercent: isMain ? technicianRatePercent : (store?.ownerRatePercent ?? 10),
+    flatAmount: store?.flatAmount ?? 0,
+    adminAlertPhone: store?.adminAlertPhone ?? "",
+    ...(store ? { isActive: store.isActive } : {}),
+  });
+  const save = useSave({
+    fail: "Could not save",
+    onDone: (_, message) => {
+      toast.success(message);
+      onDone();
+    },
+  });
+  return (
+    <form
+      onSubmit={form.handleSubmit((v) => (store ? save.send("PUT", `/api/admin/stores/${store.id}`, v) : save.send("POST", "/api/admin/stores", v)))}
+      className="mt-3 grid gap-3"
+      noValidate
+    >
+      <Field id="s-name" label="Store name" error={form.error("name")}>
+        <Input className="h-11" maxLength={60} {...form.bind("s-name", "name")} />
+      </Field>
+      <div className="grid grid-cols-2 gap-2">
+        <Field id="s-rate" label="Technician pays (%)" hint="Of the service charge" error={form.error("technicianRatePercent")}>
+          <Input
+            type="number"
+            inputMode="decimal"
+            step="0.01"
+            min={0}
+            max={100}
+            className="h-11"
+            {...form.bind("s-rate", "technicianRatePercent", {
+              ...asNumber,
+              onChange: () => isMain && form.setValue("ownerRatePercent", form.getValues("technicianRatePercent")),
+            })}
+          />
+        </Field>
+        {!isMain && (
+          <Field id="s-owner" label="Your share (%)" hint="Out of that percentage" error={form.error("ownerRatePercent")}>
+            <Input type="number" inputMode="decimal" step="0.01" min={0} max={100} className="h-11" {...form.bind("s-owner", "ownerRatePercent", asNumber)} />
+          </Field>
+        )}
+      </div>
+      <Field
+        id="s-flat"
+        label="Flat amount per job (₹)"
+        hint="Charged on top, and always yours. Use it for ads, store costs or salaries. 0 for none."
+        error={form.error("flatAmount")}
+      >
+        <Input
+          type="number"
+          inputMode="decimal"
+          step="0.01"
+          min={0}
+          className="h-11"
+          {...form.bind("s-flat", "flatAmount", { setValueAs: (v) => Number(v || 0) })}
+        />
+      </Field>
+      <Field
+        id="s-phone"
+        label="New booking alert number"
+        hint="Gets an SMS for every new booking in this store. Leave empty for none."
+        error={form.error("adminAlertPhone")}
+      >
+        <Input type="tel" inputMode="numeric" className="h-11" placeholder="10 digit mobile number" {...form.bind("s-phone", "adminAlertPhone", asTrimmed)} />
+      </Field>
+      {store && !isMain && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="h-4 w-4" {...form.register("isActive")} />
+          Store is active (move its cities to another store before switching it off)
+        </label>
+      )}
+      <p className="text-xs text-slate-600">New rates apply to jobs completed from now on. Finished jobs keep the terms they were done under.</p>
+      <Button type="submit" className="h-11" disabled={save.saving}>
+        {save.saving ? "Saving..." : "Save"}
+      </Button>
+    </form>
+  );
+}
+
+function CoAdminForm({ storeId, admin, onDone }: { storeId: string; admin?: Admin; onDone: () => void }) {
+  const passwordField = admin ? "newPassword" : "password";
+  const form = useZodForm<CoAdminValues, CoAdminValues>(admin ? CoAdminUpdateSchema : CoAdminCreateSchema, {
+    name: admin?.name ?? "",
+    email: admin?.email ?? "",
+    phone: admin?.phone ?? "",
+    isActive: admin?.isActive ?? true,
+    storeId,
+    [passwordField]: "",
+  });
+  const save = useSave({
+    fail: "Could not save",
+    onDone: (_, message) => {
+      toast.success(message);
+      onDone();
+    },
+  });
+  return (
+    <form
+      onSubmit={form.handleSubmit((v) => (admin ? save.send("PUT", `/api/admin/co-admins/${admin.id}`, v) : save.send("POST", "/api/admin/co-admins", v)))}
+      className="mt-3 grid gap-3"
+      noValidate
+    >
+      <Field id="a-name" label="Name" error={form.error("name")}>
+        <Input className="h-11" maxLength={80} {...form.bind("a-name", "name")} />
+      </Field>
+      <Field id="a-email" label="Email (the login)" error={form.error("email")}>
+        <Input type="email" className="h-11" disabled={!!admin} {...form.bind("a-email", "email")} />
+      </Field>
+      <Field id="a-phone" label="Mobile number (optional)" error={form.error("phone")}>
+        <Input type="tel" inputMode="numeric" className="h-11" {...form.bind("a-phone", "phone", asTrimmed)} />
+      </Field>
+      <Field
+        id="a-pass"
+        label={admin ? "New password (leave empty to keep the current one)" : "Password"}
+        hint="At least 8 characters. Tell them in person, not by SMS."
+        error={form.error(passwordField)}
+      >
+        <Input type="text" autoComplete="off" className="h-11" {...form.bind("a-pass", passwordField)} />
+      </Field>
+      {admin && (
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" className="h-4 w-4" {...form.register("isActive")} />
+          Account is active (switching it off signs them out straight away)
+        </label>
+      )}
+      <Button type="submit" className="h-11" disabled={save.saving}>
+        {save.saving ? "Saving..." : "Save"}
+      </Button>
+    </form>
+  );
+}
+
 export default function StoresPage() {
   const { me } = useAdmin();
   const isOwner = me?.isOwner ?? false;
-  const [stores, setStores] = useState<StoreItem[] | null>(null);
-  const [saving, setSaving] = useState(false);
+  const { data: stores } = useApi<StoreItem[]>("/api/admin/stores", { fail: "Could not load stores" });
 
-  // store form
-  const [storeSheet, setStoreSheet] = useState<{ mode: "create" | "edit"; store?: StoreItem } | null>(null);
-  const [f, setF] = useState({ name: "", technicianRatePercent: "20", ownerRatePercent: "10", flatAmount: "0", adminAlertPhone: "", isActive: true });
-
-  // co-admin form
-  const [adminSheet, setAdminSheet] = useState<{ mode: "create" | "edit"; store: StoreItem; admin?: Admin } | null>(null);
-  const [a, setA] = useState({ name: "", email: "", phone: "", password: "", isActive: true });
-
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch("/api/admin/stores");
-      const json = await res.json();
-      if (json.status === "success") setStores(json.data);
-      else toast.error(json.message || "Could not load stores");
-    } catch {
-      toast.error("Could not load stores");
-    }
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const openStore = (mode: "create" | "edit", store?: StoreItem) => {
-    setF(
-      store
-        ? { name: store.name, technicianRatePercent: String(store.technicianRatePercent), ownerRatePercent: String(store.ownerRatePercent), flatAmount: String(store.flatAmount), adminAlertPhone: store.adminAlertPhone ?? "", isActive: store.isActive }
-        : { name: "", technicianRatePercent: "20", ownerRatePercent: "10", flatAmount: "0", adminAlertPhone: "", isActive: true }
-    );
-    setStoreSheet({ mode, store });
-  };
-
-  const saveStore = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!storeSheet) return;
-    setSaving(true);
-    try {
-      const body = {
-        name: f.name,
-        technicianRatePercent: Number(f.technicianRatePercent),
-        ownerRatePercent: storeSheet.store?.isMain ? Number(f.technicianRatePercent) : Number(f.ownerRatePercent),
-        flatAmount: Number(f.flatAmount || 0),
-        adminAlertPhone: f.adminAlertPhone.trim(),
-        ...(storeSheet.mode === "edit" ? { isActive: f.isActive } : {}),
-      };
-      const json = storeSheet.mode === "create" ? await send("/api/admin/stores", "POST", body) : await send(`/api/admin/stores/${storeSheet.store!.id}`, "PUT", body);
-      if (json.status === "success") {
-        toast.success(json.message);
-        setStoreSheet(null);
-        await load();
-      } else toast.error(json.message || "Could not save");
-    } catch {
-      toast.error("Could not save");
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const openAdmin = (store: StoreItem, admin?: Admin) => {
-    setA(admin ? { name: admin.name, email: admin.email, phone: admin.phone ?? "", password: "", isActive: admin.isActive } : { name: "", email: "", phone: "", password: "", isActive: true });
-    setAdminSheet({ mode: admin ? "edit" : "create", store, admin });
-  };
-
-  const saveAdmin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!adminSheet) return;
-    setSaving(true);
-    try {
-      const json =
-        adminSheet.mode === "create"
-          ? await send("/api/admin/co-admins", "POST", { name: a.name, email: a.email, phone: a.phone.trim(), password: a.password, storeId: adminSheet.store.id })
-          : await send(`/api/admin/co-admins/${adminSheet.admin!.id}`, "PUT", { name: a.name, phone: a.phone.trim(), isActive: a.isActive, storeId: adminSheet.store.id, newPassword: a.password });
-      if (json.status === "success") {
-        toast.success(json.message);
-        setAdminSheet(null);
-        await load();
-      } else toast.error(json.message || "Could not save");
-    } catch {
-      toast.error("Could not save");
-    } finally {
-      setSaving(false);
-    }
-  };
+  // What each sheet shows is kept after it closes, so nothing jumps while it slides away.
+  const [storeSheet, setStoreSheet] = useState<{ open: boolean; store?: StoreItem }>({ open: false });
+  const [adminSheet, setAdminSheet] = useState<{ open: boolean; store?: StoreItem; admin?: Admin }>({ open: false });
+  const closeStore = () => setStoreSheet((s) => ({ ...s, open: false }));
+  const closeAdmin = () => setAdminSheet((s) => ({ ...s, open: false }));
 
   return (
-    <div className="mx-auto max-w-3xl pb-6">
+    <div className="pb-6">
       <PageTitle
         title={isOwner ? "Stores" : "My store"}
         sub={isOwner ? "A store is a group of cities run by you or by a co-admin. Money terms and balances are per store." : undefined}
         action={
           isOwner && (
-            <Button size="sm" onClick={() => openStore("create")}>
+            <Button size="sm" onClick={() => setStoreSheet({ open: true })}>
               <Plus className="mr-1 h-4 w-4" aria-hidden="true" /> Add
             </Button>
           )
@@ -146,21 +202,20 @@ export default function StoresPage() {
       ) : stores.length === 0 ? (
         <EmptyState title="No stores" />
       ) : (
-        <ul className="grid gap-3">
+        <ul className="grid items-start gap-4 2xl:grid-cols-2">
           {stores.map((s) => (
-            <li key={s.id} className={`rounded-xl border bg-white p-3 shadow-sm ${s.isActive ? "" : "bg-slate-50"}`}>
+            <li key={s.id} className={`rounded-lg border bg-white p-4 ${s.isActive ? "" : "bg-slate-50"}`}>
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="flex flex-wrap items-center gap-2 font-semibold text-slate-900">
-                    <Building2 className="h-4 w-4 text-blue-700" aria-hidden="true" />
                     {s.name}
-                    {s.isMain && <span className="rounded bg-blue-100 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-blue-800">Yours</span>}
-                    {!s.isActive && <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-700">Off</span>}
+                    {s.isMain && <Tag tone="blue">Yours</Tag>}
+                    {!s.isActive && <Tag>Off</Tag>}
                   </p>
-                  <p className="mt-0.5 text-xs text-slate-600">{terms(s)}</p>
+                  <p className="mt-0.5 text-sm text-slate-600">{terms(s)}</p>
                 </div>
                 {isOwner && (
-                  <Button size="sm" variant="outline" onClick={() => openStore("edit", s)}>
+                  <Button size="sm" variant="outline" onClick={() => setStoreSheet({ open: true, store: s })}>
                     Edit
                   </Button>
                 )}
@@ -168,10 +223,13 @@ export default function StoresPage() {
 
               <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Cities">
                 {s.cities.length === 0 ? (
-                  <span className="text-xs text-slate-500">No cities yet</span>
+                  <span className="text-xs text-slate-600">No cities yet</span>
                 ) : (
                   s.cities.map((c) => (
-                    <span key={c.id} className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs ${c.isActive ? "bg-blue-50 text-blue-800" : "bg-slate-100 text-slate-500"}`}>
+                    <span
+                      key={c.id}
+                      className={`inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs ${c.isActive ? "bg-blue-50 text-blue-800" : "bg-slate-100 text-slate-600"}`}
+                    >
                       <MapPin className="h-3 w-3" aria-hidden="true" />
                       {c.district}
                     </span>
@@ -179,7 +237,7 @@ export default function StoresPage() {
                 )}
               </div>
 
-              <div className="mt-2 flex items-center gap-3 text-xs text-slate-600">
+              <div className="mt-2 flex items-center gap-3 text-sm text-slate-600">
                 <span className="inline-flex items-center gap-1">
                   <Users className="h-3.5 w-3.5" aria-hidden="true" /> {s.technicianCount} {s.technicianCount === 1 ? "technician" : "technicians"}
                 </span>
@@ -187,10 +245,10 @@ export default function StoresPage() {
               </div>
 
               {!s.isMain && (
-                <Link href={`/admin/stores/${s.id}`} className={`mt-2 flex items-center justify-between rounded-lg border px-3 py-2 text-sm ${s.owesOwner > 0 ? "border-amber-300 bg-amber-50" : "bg-slate-50"}`}>
+                <Link href={`/admin/stores/${s.id}`} className="mt-3 flex items-center justify-between rounded-md border px-3 py-2 text-sm hover:bg-slate-50">
                   <span>
                     {isOwner ? "Owes you" : "Your store owes the owner"}
-                    <strong className={`ml-2 ${s.owesOwner > 0 ? "text-red-700" : ""}`}>{rupees(s.owesOwner)}</strong>
+                    <strong className="ml-2">{rupees(s.owesOwner)}</strong>
                   </span>
                   <span className="inline-flex items-center gap-0.5 text-xs font-medium text-blue-700">
                     {isOwner ? "Record payment" : "See details"} <ChevronRight className="h-4 w-4" aria-hidden="true" />
@@ -199,32 +257,35 @@ export default function StoresPage() {
               )}
 
               {!s.isMain && (
-                <div className="mt-2 border-t pt-2">
+                <div className="mt-4">
                   <div className="mb-1 flex items-center justify-between">
-                    <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Co-admins</p>
+                    <p className="text-sm font-semibold text-slate-900">Co-admins</p>
                     {isOwner && (
-                      <button className="inline-flex items-center gap-1 text-xs font-medium text-blue-700" onClick={() => openAdmin(s)}>
+                      <button
+                        className="tap inline-flex items-center gap-1 text-sm font-medium text-blue-700"
+                        onClick={() => setAdminSheet({ open: true, store: s })}
+                      >
                         <UserPlus className="h-3.5 w-3.5" aria-hidden="true" /> Add
                       </button>
                     )}
                   </div>
                   {s.admins.length === 0 ? (
-                    <p className="text-xs text-slate-500">No co-admin yet.</p>
+                    <p className="text-xs text-slate-600">No co-admin yet.</p>
                   ) : (
-                    <ul className="grid gap-1">
+                    <ul className="divide-y rounded-md border">
                       {s.admins.map((ad) => (
-                        <li key={ad.id} className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-sm">
+                        <li key={ad.id} className="flex items-center justify-between gap-2 px-3 py-2 text-sm">
                           <span className="min-w-0">
                             <span className="block truncate font-medium">{ad.name || ad.email}</span>
-                            <span className="block truncate text-xs text-slate-500">
+                            <span className="block truncate text-xs text-slate-600">
                               {ad.email}
                               {ad.phone ? ` · ${ad.phone}` : ""}
                             </span>
                           </span>
                           <span className="flex shrink-0 items-center gap-2">
-                            {!ad.isActive && <span className="rounded bg-slate-200 px-1.5 py-0.5 text-[10px] font-semibold uppercase text-slate-700">Off</span>}
+                            {!ad.isActive && <Tag>Off</Tag>}
                             {isOwner && (
-                              <Button size="sm" variant="outline" onClick={() => openAdmin(s, ad)}>
+                              <Button size="sm" variant="outline" onClick={() => setAdminSheet({ open: true, store: s, admin: ad })}>
                                 Edit
                               </Button>
                             )}
@@ -241,7 +302,7 @@ export default function StoresPage() {
       )}
 
       {isOwner && (
-        <p className="mt-3 text-xs text-slate-500">
+        <p className="mt-3 text-xs text-slate-600">
           To move a city to another store, or add a new city, use{" "}
           <Link href="/admin/service-areas" className="text-blue-700 underline">
             Cities
@@ -250,77 +311,27 @@ export default function StoresPage() {
         </p>
       )}
 
-      <Sheet open={storeSheet !== null} onOpenChange={(o) => !o && setStoreSheet(null)}>
+      <Sheet open={storeSheet.open} onOpenChange={(o) => !o && closeStore()}>
         <SheetContent side="bottom" className="mx-auto max-h-[92vh] max-w-md overflow-y-auto rounded-t-2xl">
           <SheetHeader>
-            <SheetTitle>{storeSheet?.mode === "create" ? "Add a store" : `Edit ${storeSheet?.store?.name}`}</SheetTitle>
+            <SheetTitle>{storeSheet.store ? `Edit ${storeSheet.store.name}` : "Add a store"}</SheetTitle>
             <SheetDescription>
-              {storeSheet?.store?.isMain ? "Your own store. Everything the technicians pay comes to you." : "What technicians pay, and how it is shared between you and the store."}
+              {storeSheet.store?.isMain
+                ? "Your own store. Everything the technicians pay comes to you."
+                : "What technicians pay, and how it is shared between you and the store."}
             </SheetDescription>
           </SheetHeader>
-          <form onSubmit={saveStore} className="mt-3 grid gap-3">
-            <Field id="s-name" label="Store name">
-              <Input id="s-name" className="h-11" value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} maxLength={60} required />
-            </Field>
-            <div className="grid grid-cols-2 gap-2">
-              <Field id="s-rate" label="Technician pays (%)" hint="Of the service charge">
-                <Input id="s-rate" type="number" inputMode="decimal" step="0.01" min={0} max={100} className="h-11" value={f.technicianRatePercent} onChange={(e) => setF({ ...f, technicianRatePercent: e.target.value })} required />
-              </Field>
-              {!storeSheet?.store?.isMain && (
-                <Field id="s-owner" label="Your share (%)" hint="Out of that percentage">
-                  <Input id="s-owner" type="number" inputMode="decimal" step="0.01" min={0} max={100} className="h-11" value={f.ownerRatePercent} onChange={(e) => setF({ ...f, ownerRatePercent: e.target.value })} required />
-                </Field>
-              )}
-            </div>
-            <Field id="s-flat" label="Flat amount per job (₹)" hint="Charged on top, and always yours. Use it for ads, store costs or salaries. 0 for none.">
-              <Input id="s-flat" type="number" inputMode="decimal" step="0.01" min={0} className="h-11" value={f.flatAmount} onChange={(e) => setF({ ...f, flatAmount: e.target.value })} />
-            </Field>
-            <Field id="s-phone" label="New booking alert number" hint="Gets an SMS for every new booking in this store. Leave empty for none.">
-              <Input id="s-phone" type="tel" inputMode="numeric" className="h-11" value={f.adminAlertPhone} onChange={(e) => setF({ ...f, adminAlertPhone: e.target.value })} placeholder="10 digit mobile number" />
-            </Field>
-            {storeSheet?.mode === "edit" && !storeSheet.store?.isMain && (
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" className="h-4 w-4" checked={f.isActive} onChange={(e) => setF({ ...f, isActive: e.target.checked })} />
-                Store is active (move its cities to another store before switching it off)
-              </label>
-            )}
-            <p className="text-[11px] text-slate-500">New rates apply to jobs completed from now on. Finished jobs keep the terms they were done under.</p>
-            <Button type="submit" className="h-11" disabled={saving}>
-              {saving ? "Saving..." : "Save"}
-            </Button>
-          </form>
+          <StoreForm store={storeSheet.store} onDone={closeStore} />
         </SheetContent>
       </Sheet>
 
-      <Sheet open={adminSheet !== null} onOpenChange={(o) => !o && setAdminSheet(null)}>
+      <Sheet open={adminSheet.open} onOpenChange={(o) => !o && closeAdmin()}>
         <SheetContent side="bottom" className="mx-auto max-h-[92vh] max-w-md overflow-y-auto rounded-t-2xl">
           <SheetHeader>
-            <SheetTitle>{adminSheet?.mode === "create" ? "Add a co-admin" : "Edit co-admin"}</SheetTitle>
-            <SheetDescription>{adminSheet?.store.name}. They see and manage only this store.</SheetDescription>
+            <SheetTitle>{adminSheet.admin ? "Edit co-admin" : "Add a co-admin"}</SheetTitle>
+            <SheetDescription>{adminSheet.store?.name}. They see and manage only this store.</SheetDescription>
           </SheetHeader>
-          <form onSubmit={saveAdmin} className="mt-3 grid gap-3">
-            <Field id="a-name" label="Name">
-              <Input id="a-name" className="h-11" value={a.name} onChange={(e) => setA({ ...a, name: e.target.value })} maxLength={80} required />
-            </Field>
-            <Field id="a-email" label="Email (the login)">
-              <Input id="a-email" type="email" className="h-11" value={a.email} onChange={(e) => setA({ ...a, email: e.target.value })} disabled={adminSheet?.mode === "edit"} required />
-            </Field>
-            <Field id="a-phone" label="Mobile number (optional)">
-              <Input id="a-phone" type="tel" inputMode="numeric" className="h-11" value={a.phone} onChange={(e) => setA({ ...a, phone: e.target.value })} />
-            </Field>
-            <Field id="a-pass" label={adminSheet?.mode === "create" ? "Password" : "New password (leave empty to keep the current one)"} hint="At least 8 characters. Tell them in person, not by SMS.">
-              <Input id="a-pass" type="text" autoComplete="off" className="h-11" value={a.password} onChange={(e) => setA({ ...a, password: e.target.value })} required={adminSheet?.mode === "create"} />
-            </Field>
-            {adminSheet?.mode === "edit" && (
-              <label className="flex items-center gap-2 text-sm">
-                <input type="checkbox" className="h-4 w-4" checked={a.isActive} onChange={(e) => setA({ ...a, isActive: e.target.checked })} />
-                Account is active (switching it off signs them out straight away)
-              </label>
-            )}
-            <Button type="submit" className="h-11" disabled={saving}>
-              {saving ? "Saving..." : "Save"}
-            </Button>
-          </form>
+          {adminSheet.store && <CoAdminForm storeId={adminSheet.store.id} admin={adminSheet.admin} onDone={closeAdmin} />}
         </SheetContent>
       </Sheet>
     </div>

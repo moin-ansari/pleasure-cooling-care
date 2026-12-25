@@ -1,35 +1,39 @@
 "use client";
-import React, { useEffect, useState } from "react";
+import React from "react";
 import Image from "next/image";
 import { MdLogout } from "react-icons/md";
 import { Button } from "@/components/ui/button";
-import { techFetch } from "@/components/custom/technician/techFetch";
+import Waiting from "@/components/custom/data/Waiting";
+import { useApi } from "@/components/custom/data/useApi";
 import { CATEGORY_LABELS } from "@/constants/appliances";
 import type { TechnicianSelf } from "@/lib/domain/technicians";
 
 const RANK_LABEL: Record<TechnicianSelf["rank"], string> = { BRONZE: "Bronze", SILVER: "Silver", GOLD: "Gold", DIAMOND: "Diamond" };
 
 export default function ProfilePage() {
-  const [me, setMe] = useState<TechnicianSelf | null>(null);
-
-  useEffect(() => {
-    techFetch("/api/technician/me")
-      .then((json) => json.status === "success" && setMe(json.data))
-      .catch(() => undefined);
-  }, []);
+  const { data: me } = useApi<TechnicianSelf>("/api/technician/me", { fail: "Could not load your profile" });
 
   const logout = async () => {
     await fetch("/api/technician/logout", { method: "POST" }).catch(() => undefined);
     window.location.href = "/technician/login";
   };
 
-  if (!me) return <p className="py-10 text-center text-muted-foreground">Loading...</p>;
+  if (!me)
+    return (
+      <Waiting>
+        <p className="py-10 text-center text-muted-foreground">Loading...</p>
+      </Waiting>
+    );
 
   return (
-    <div className="grid gap-4">
+    <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
       <section className="flex items-center gap-3 rounded-lg border bg-background p-4 shadow-sm">
         <div className="relative h-16 w-16 shrink-0 overflow-hidden rounded-full border bg-slate-100">
-          {me.photo ? <Image src={me.photo} alt="" fill sizes="64px" className="object-cover" unoptimized /> : <span className="flex h-full items-center justify-center text-xl font-semibold text-slate-400">{me.name[0]}</span>}
+          {me.photo ? (
+            <Image src={me.photo} alt="" fill sizes="64px" className="object-cover" unoptimized />
+          ) : (
+            <span className="flex h-full items-center justify-center text-xl font-semibold text-slate-400">{me.name[0]}</span>
+          )}
         </div>
         <div className="min-w-0">
           <h1 className="truncate text-xl font-bold">{me.name}</h1>

@@ -8,7 +8,7 @@ import { z } from "zod";
 import { fail, ok, type Result } from "./result";
 
 // A technician can mark days they cannot work, this many days ahead.
-export const AVAILABILITY_DAYS = 14;
+const AVAILABILITY_DAYS = 14;
 
 const SetAvailabilitySchema = z.object({
     date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Choose a day"),
@@ -30,7 +30,11 @@ export async function getMyAvailability(technicianId: string): Promise<MyDay[]> 
     const last = addDaysToDateString(today, AVAILABILITY_DAYS - 1);
     const [off, jobs] = await Promise.all([
         db.technicianUnavailability.findMany({ where: { technicianId, date: { gte: dbDay(today), lte: dbDay(last) } }, select: { date: true } }),
-        db.booking.groupBy({ by: ["date"], where: { technicianId, status: { in: OPEN }, date: { gte: istDateToUtc(today), lte: istDateToUtc(last) } }, _count: { _all: true } }),
+        db.booking.groupBy({
+            by: ["date"],
+            where: { technicianId, status: { in: OPEN }, date: { gte: istDateToUtc(today), lte: istDateToUtc(last) } },
+            _count: { _all: true },
+        }),
     ]);
     const offSet = new Set(off.map((o) => fromDbDay(o.date)));
     const jobsOn = new Map(jobs.map((j) => [istDateString(j.date), j._count._all]));
@@ -50,20 +54,33 @@ export async function setMyAvailability(technicianId: string, raw: unknown): Pro
     const { date, available } = parsed.data;
 
     const today = istDateString();
-    if (date < today || date > addDaysToDateString(today, AVAILABILITY_DAYS - 1)) return fail("invalid_date", `Choose a day in the next ${AVAILABILITY_DAYS} days`);
+    if (date < today || date > addDaysToDateString(today, AVAILABILITY_DAYS - 1))
+        return fail("invalid_date", `Choose a day in the next ${AVAILABILITY_DAYS} days`);
 
     const off = dbDay(date);
     if (available) await db.technicianUnavailability.deleteMany({ where: { technicianId, date: off } });
-    else await db.technicianUnavailability.upsert({ where: { technicianId_date: { technicianId, date: off } }, update: {}, create: { technicianId, date: off } });
+    else
+        await db.technicianUnavailability.upsert({
+            where: { technicianId_date: { technicianId, date: off } },
+            update: {},
+            create: { technicianId, date: off },
+        });
 
     const jobs = await db.booking.count({ where: { technicianId, date: istDateToUtc(date), status: { in: OPEN } } });
-    await logAudit({ actorType: "technician", actorId: technicianId, action: available ? "technician.available" : "technician.unavailable", entity: "Technician", entityId: technicianId, after: { date } });
+    await logAudit({
+        actorType: "technician",
+        actorId: technicianId,
+        action: available ? "technician.available" : "technician.unavailable",
+        entity: "Technician",
+        entityId: technicianId,
+        after: { date },
+    });
     return ok({ date, off: !available, jobs });
 }
 
 // ---------- the office's view: who is free ----------
 
-export interface TeamAvailabilityJob {
+interface TeamAvailabilityJob {
     id: string;
     bookingRef: string;
     time: string;
@@ -72,7 +89,7 @@ export interface TeamAvailabilityJob {
     town: string;
 }
 
-export interface TeamAvailabilityItem {
+interface TeamAvailabilityItem {
     id: string;
     name: string;
     phone: string;

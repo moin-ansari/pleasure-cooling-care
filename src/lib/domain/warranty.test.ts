@@ -3,7 +3,13 @@ import { warrantyStatusOf } from "./warranty";
 
 const now = new Date("2026-09-25T10:00:00Z");
 const day = 86400000;
-const base = { status: "COMPLETED", warrantyExpiresAt: new Date(now.getTime() + 10 * day), warrantyClaimOfId: null, claimsAgainst: [] };
+const base = {
+    status: "COMPLETED",
+    warrantyExpiresAt: new Date(now.getTime() + 10 * day),
+    completedAt: new Date(now.getTime() - 20 * day),
+    warrantyClaimOfId: null,
+    claimsAgainst: [],
+};
 const claim = (status: "PENDING" | "APPROVED" | "REJECTED") => ({ status, rejectReason: null, createdAt: now });
 
 describe("warrantyStatusOf", () => {
@@ -11,6 +17,8 @@ describe("warrantyStatusOf", () => {
         const s = warrantyStatusOf(base, now)!;
         expect(s.canClaim).toBe(true);
         expect(s.daysLeft).toBe(10);
+        expect(s.totalDays).toBe(30);
+        expect(warrantyStatusOf({ ...base, completedAt: null }, now)!.totalDays).toBeNull();
     });
 
     it("has no guarantee when the service has none, the job is open, or it was a free re-service", () => {

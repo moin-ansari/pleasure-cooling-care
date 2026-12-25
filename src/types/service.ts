@@ -9,5 +9,7 @@ export interface ServiceItem {
     image: string | null;
     desc: string[];
     warrantyDurationDays: number;
+    // About how long the visit takes. 0 means not shown.
+    durationMinutes: number;
     isActive: boolean;
 }

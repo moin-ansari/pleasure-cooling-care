@@ -1,0 +1,8 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "entry": ["prisma/*.ts", "tests/flows/*.test.ts", "tests/browser/*.spec.ts"],
+  "project": ["src/**/*.{ts,tsx}", "prisma/*.ts", "tests/**/*.ts", "*.{ts,mts,mjs,js}"],
+  "vitest": { "config": ["vitest.config.mts", "vitest.flows.config.mts"] },
+  "ignoreDependencies": ["sharp", "eslint-config-next"],
+  "ignoreIssues": { "src/components/ui/**": ["exports", "types"] }
+}

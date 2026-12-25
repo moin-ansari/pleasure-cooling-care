@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { logAudit } from "@/lib/audit";
-import { generateBookingRef } from "@/lib/bookingRef";
+import { WRONG_REFERENCE, generateBookingRef, normalizeBookingRef } from "@/lib/bookingRef";
 import { normalizeIndianMobile } from "@/lib/phone";
 import { formatIst, istDateToUtc, istLocalToUtc } from "@/lib/time";
 import { ApproveClaimSchema, ClaimInputSchema, RejectClaimSchema } from "@/schema/warranty";
@@ -15,6 +15,8 @@ export type ClaimStatusValue = "PENDING" | "APPROVED" | "REJECTED";
 export interface WarrantyStatus {
     expiresAt: string;
     daysLeft: number;
+    // The full length, to show how much of it is left. Null when the day the work ended is not known.
+    totalDays: number | null;
     canClaim: boolean;
     claim: { status: ClaimStatusValue; rejectReason: string | null; createdAt: string } | null;
 }
@@ -22,6 +24,7 @@ export interface WarrantyStatus {
 interface WarrantyBookingFields {
     status: string;
     warrantyExpiresAt: Date | null;
+    completedAt: Date | null;
     warrantyClaimOfId: string | null;
     claimsAgainst: { status: ClaimStatusValue; rejectReason: string | null; createdAt: Date }[];
 }
@@ -40,6 +43,7 @@ export function warrantyStatusOf(b: WarrantyBookingFields, now = new Date()): Wa
     return {
         expiresAt: b.warrantyExpiresAt.toISOString(),
         daysLeft: active ? Math.ceil((b.warrantyExpiresAt.getTime() - now.getTime()) / DAY) : 0,
+        totalDays: b.completedAt ? Math.round((b.warrantyExpiresAt.getTime() - b.completedAt.getTime()) / DAY) : null,
         canClaim: active && !blocked,
         claim: latest ? { status: latest.status, rejectReason: latest.rejectReason, createdAt: latest.createdAt.toISOString() } : null,
     };
@@ -50,25 +54,32 @@ export async function submitWarrantyClaim(raw: unknown): Promise<Result<{ claimI
         raw && typeof raw === "object" && "mobile" in raw ? { ...raw, mobile: normalizeIndianMobile(String((raw as { mobile: unknown }).mobile ?? "")) } : raw;
     const parsed = ClaimInputSchema.safeParse(normalized);
     if (!parsed.success) return fail("invalid", parsed.error.issues[0].message);
-    const { bookingRef, mobile, issue } = parsed.data;
+    const { bookingRef, bookingId, mobile, issue } = parsed.data;
 
     const booking = await db.booking.findFirst({
-        where: { bookingRef: bookingRef.toUpperCase(), mobile },
+        where: { bookingRef: normalizeBookingRef(bookingRef), mobile, ...(bookingId ? { id: bookingId } : {}) },
         include: { claimsAgainst: { orderBy: { createdAt: "desc" }, select: { status: true, rejectReason: true, createdAt: true } } },
     });
     // Same answer for "no such booking" and "not your booking" so references cannot be probed.
-    if (!booking) return fail("not_found", "Booking not found");
+    if (!booking) return fail("not_found", WRONG_REFERENCE);
 
     const status = warrantyStatusOf(booking);
     if (!status) return fail("no_guarantee", "This booking has no guarantee");
     if (!status.canClaim) {
         return fail(
             status.daysLeft === 0 ? "expired" : "already_claimed",
-            status.daysLeft === 0 ? "The guarantee on this booking has ended" : "A guarantee claim is already open or was approved for this booking"
+            status.daysLeft === 0 ? "The guarantee on this booking has ended" : "A guarantee claim is already open or was approved for this booking",
         );
     }
 
-    const claim = await db.warrantyClaim.create({ data: { originalBookingId: booking.id, issueDescription: issue } });
+    const claim = await db.$transaction(async (tx) => {
+        // Locking the booking makes two quick taps wait for each other, so only one claim can be open at a time.
+        await tx.$queryRaw`SELECT id FROM bookings WHERE id = ${booking.id} FOR UPDATE`;
+        if (await tx.warrantyClaim.findFirst({ where: { originalBookingId: booking.id, status: { in: ["PENDING", "APPROVED"] } }, select: { id: true } }))
+            return null;
+        return tx.warrantyClaim.create({ data: { originalBookingId: booking.id, issueDescription: issue } });
+    });
+    if (!claim) return fail("already_claimed", "A guarantee claim is already open or was approved for this booking");
     await notifyWarrantyClaim(claim.id);
     return ok({ claimId: claim.id });
 }
@@ -127,10 +138,6 @@ export async function listWarrantyClaims(scope: AdminScope, status?: ClaimStatus
     }));
 }
 
-export async function pendingClaimCount(scope: AdminScope): Promise<number> {
-    return db.warrantyClaim.count({ where: { status: "PENDING", originalBooking: bookingWhere(scope) } });
-}
-
 // Approving creates the free re-service: a Rs 0 booking for the same customer, already confirmed with a technician.
 export async function approveWarrantyClaim(scope: AdminScope, claimId: string, raw: unknown): Promise<Result<{ bookingRef: string }>> {
     const parsed = ApproveClaimSchema.safeParse(raw);
@@ -153,7 +160,9 @@ export async function approveWarrantyClaim(scope: AdminScope, claimId: string, r
     }
 
     const technicianId = parsed.data.technicianId ?? original.technicianId;
-    const technician = technicianId ? await db.technician.findUnique({ where: { id: technicianId }, select: { id: true, name: true, isActive: true, storeId: true } }) : null;
+    const technician = technicianId
+        ? await db.technician.findUnique({ where: { id: technicianId }, select: { id: true, name: true, isActive: true, storeId: true } })
+        : null;
     if (!technician || !technician.isActive || !canAccessStore(scope, technician.storeId)) {
         return fail("technician_unavailable", "The original technician is not available. Choose another technician.");
     }
@@ -164,7 +173,10 @@ export async function approveWarrantyClaim(scope: AdminScope, claimId: string, r
     let bookingRef = "";
     const done = await db.$transaction(async (tx) => {
         // Only one admin can win the decision, so the free booking is never created twice.
-        const decided = await tx.warrantyClaim.updateMany({ where: { id: claimId, status: "PENDING" }, data: { status: "APPROVED", resolvedById: adminId, resolvedAt: new Date() } });
+        const decided = await tx.warrantyClaim.updateMany({
+            where: { id: claimId, status: "PENDING" },
+            data: { status: "APPROVED", resolvedById: adminId, resolvedAt: new Date() },
+        });
         if (decided.count === 0) return false;
 
         for (let attempt = 0; attempt < 3; attempt++) {
@@ -193,6 +205,7 @@ export async function approveWarrantyClaim(scope: AdminScope, claimId: string, r
                 applianceCategory: original.applianceCategory,
                 applianceSubType: original.applianceSubType,
                 serviceType: original.serviceType,
+                problem: claim.issueDescription,
                 price: 0,
                 technicianId: technician.id,
                 warrantyClaimOfId: original.id,
@@ -239,8 +252,14 @@ export async function rejectWarrantyClaim(scope: AdminScope, claimId: string, ra
         return exists ? fail("resolved", "This claim has already been decided") : fail("not_found", "Claim not found");
     }
 
-    await logAudit({ actorType: "admin", actorId: adminId, action: "warranty.reject", entity: "WarrantyClaim", entityId: claimId, after: { reason: parsed.data.reason } });
+    await logAudit({
+        actorType: "admin",
+        actorId: adminId,
+        action: "warranty.reject",
+        entity: "WarrantyClaim",
+        entityId: claimId,
+        after: { reason: parsed.data.reason },
+    });
     await notifyWarrantyRejected(claimId);
     return ok(null);
 }
-

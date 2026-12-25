@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { Gift, MessageCircleHeart, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import Footer from "@/components/custom/footer";
-import { BUSINESS } from "@/constants/business";
+import { BUSINESS, REFER_ENABLED } from "@/constants/business";
 
 export const metadata: Metadata = {
   title: "Refer and earn",
@@ -14,16 +15,21 @@ export const metadata: Metadata = {
 const STEPS = [
   { Icon: MessageCircleHeart, title: "Tell a friend", text: "Share our number with someone who needs an AC, fridge, washing machine or geyser serviced." },
   { Icon: Sparkles, title: "They book with us", text: "They mention you when they call or book, and get their appliance fixed the same way you did." },
-  { Icon: Gift, title: "You both save", text: "We're finalising the exact reward and how it's credited. Once it's live, this page will show your personal referral details." },
+  {
+    Icon: Gift,
+    title: "You both save",
+    text: "The reward is not ready yet. Once it is, this page will show how much you save and how you get it.",
+  },
 ];
 
 export default function ReferPage() {
+  if (!REFER_ENABLED) redirect("/home");
   return (
-    <div>
-      <section className="px-3 py-10 sm:w-1/2 sm:mx-auto sm:py-14">
+    <>
+      <main className="page-read py-6 lg:py-10 lg:min-h-[65vh]">
         <h1 className="mb-2 text-center text-3xl font-bold text-slate-900">Refer and earn</h1>
         <p className="mb-8 text-center text-muted-foreground">
-          Refer a friend or family member and you&apos;ll both save on your next service — we&apos;re putting the final details together.
+          Refer a friend or family member and you will both save on your next service. We are still working out the details.
         </p>
         <ul className="grid gap-4">
           {STEPS.map(({ Icon, title, text }) => (
@@ -52,8 +58,8 @@ export default function ReferPage() {
             <Link href="/home">Back to home</Link>
           </Button>
         </div>
-      </section>
+      </main>
       <Footer />
-    </div>
+    </>
   );
 }

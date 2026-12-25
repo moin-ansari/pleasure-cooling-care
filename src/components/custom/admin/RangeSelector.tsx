@@ -22,7 +22,12 @@ export default function RangeSelector({ value, onChange }: { value: RangeValue; 
 
   return (
     <div className="grid gap-2">
-      <Chips<RangePreset> label="Period" value={value.preset} onChange={(p) => onChange({ preset: p, from, to })} options={PRESETS.map((p) => ({ key: p, label: RANGE_LABELS[p] }))} />
+      <Chips<RangePreset>
+        label="Period"
+        value={value.preset}
+        onChange={(p) => onChange({ preset: p, from, to })}
+        options={PRESETS.map((p) => ({ key: p, label: RANGE_LABELS[p] }))}
+      />
       {value.preset === "custom" && (
         <div className="grid grid-cols-2 gap-2 sm:flex sm:items-end">
           <div className="grid gap-1">

@@ -1,5 +1,5 @@
 "use client";
-import React, { createContext, useCallback, useContext, useEffect, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { MAX_QTY_PER_LINE, readCart, totalUnits, writeCart, type CartLine } from "@/lib/cart";
 
 interface CartContextValue {
@@ -17,10 +17,20 @@ interface CartContextValue {
 
 const CartContext = createContext<CartContextValue | null>(null);
 
+const NO_LINES: CartLine[] = [];
+const neverChanges = () => () => {};
+
 export function useCart(): CartContextValue {
   const ctx = useContext(CartContext);
+  // The server draws every page with an empty cart. A part of the page that wakes up after the saved cart has loaded must
+  // still start from that same empty cart, or React finds a mismatch and redraws the page.
+  const awake = useSyncExternalStore(
+    neverChanges,
+    () => true,
+    () => false,
+  );
   if (!ctx) throw new Error("useCart must be used inside CartProvider");
-  return ctx;
+  return awake ? ctx : { ...ctx, lines: NO_LINES, totalCount: 0, hydrated: false };
 }
 
 // Mounted once in the (dashboard) layout so every public page shares the same cart. Hydrates from
@@ -60,7 +70,5 @@ export default function CartProvider({ children }: { children: React.ReactNode }
 
   const clear = useCallback(() => setLines([]), []);
 
-  return (
-    <CartContext.Provider value={{ lines, addToCart, setQty, remove, clear, totalCount: totalUnits(lines), hydrated }}>{children}</CartContext.Provider>
-  );
+  return <CartContext.Provider value={{ lines, addToCart, setQty, remove, clear, totalCount: totalUnits(lines), hydrated }}>{children}</CartContext.Provider>;
 }

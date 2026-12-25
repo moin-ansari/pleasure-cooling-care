@@ -1,4 +1,4 @@
-export type SmsRecipient = "customer" | "technician" | "admin";
+type SmsRecipient = "customer" | "technician" | "admin";
 
 export interface SmsTemplate {
     label: string;

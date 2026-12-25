@@ -2,9 +2,9 @@ import { BUSINESS } from "@/constants/business";
 
 // Plain-language drafts. They describe what the app really does today. Have a lawyer read them before launch,
 // and update them whenever the app starts collecting or sharing something new.
-export const LEGAL_UPDATED = "26 September 2026";
+export const LEGAL_UPDATED = "24 December 2026";
 
-export interface LegalSection {
+interface LegalSection {
     heading: string;
     paragraphs?: string[];
     bullets?: string[];
@@ -30,7 +30,7 @@ export const PRIVACY: LegalDocument = {
             heading: "What we collect",
             bullets: [
                 "Your name, mobile number and address (street, town or village, pincode and city) so a technician can reach you.",
-                "The service you choose, the date and time, and any notes on the job, such as the price, the work done and the amount you paid.",
+                "The service you choose, what you tell us about the problem, the date and time, and any notes on the job, such as the price, the work done and the amount you paid.",
                 "Your phone's location, only if you tap the location button. It is optional.",
                 "Which advertisement or link brought you to us, kept in your browser, so we can tell which advertising works.",
                 "A review, if you leave one: your rating, your comment and your name.",
@@ -82,7 +82,10 @@ export const PRIVACY: LegalDocument = {
         },
         {
             heading: "Changes and contact",
-            paragraphs: ["If we change this policy we will update the date at the top of this page.", `To ask a question, make a request or raise a complaint: ${contact}`],
+            paragraphs: [
+                "If we change this policy we will update the date at the top of this page.",
+                `To ask a question, make a request or raise a complaint: ${contact}`,
+            ],
         },
     ],
 };
@@ -107,20 +110,23 @@ export const TERMS: LegalDocument = {
         {
             heading: "Prices and payment",
             bullets: [
-                "The price shown when you book is for the service named. Spare parts, if needed, are extra and the technician will tell you before fitting them.",
+                "For a repair, the price shown when you book is the visit fee. The technician checks the appliance and tells you the full cost, including spare parts, before starting. If you agree, the visit fee is taken off your final bill. If you do not, you pay only the visit fee.",
+                "For any other service, the price shown is for the service named. Spare parts, if needed, are extra and the technician will tell you before fitting them.",
                 "If the work turns out to be different from what was booked, we may change the price. We will message you before the technician starts, and you can decline.",
                 "You pay the technician in cash when the work is done. Ask for the amount to be confirmed before you pay.",
             ],
         },
         {
-            heading: "Cancelling",
+            heading: "Changing or cancelling",
             paragraphs: [
-                "You can cancel online on the Track booking page until the technician is on the way. After that, please call us. We may cancel a booking if we cannot reach you, or if we cannot send a technician, and we will tell you.",
+                "You can change the date or time, or cancel, online on the Track & claim page, with your booking reference, until the technician is on the way. After that, please call us. We may cancel a booking if we cannot reach you, or if we cannot send a technician, and we will tell you.",
             ],
         },
         {
             heading: "Guarantee",
-            paragraphs: ["Some services come with a guarantee, shown on the service. The Guarantee Terms page explains how it works and forms part of these terms."],
+            paragraphs: [
+                "Some services come with a guarantee, shown on the service. The Guarantee Terms page explains how it works and forms part of these terms.",
+            ],
         },
         {
             heading: "What we expect from you",
@@ -132,7 +138,9 @@ export const TERMS: LegalDocument = {
         },
         {
             heading: "Reviews",
-            paragraphs: ["You may review a completed job. Your name, rating and comment are shown publicly. Keep reviews honest and civil. We may hide a review that is abusive or not genuine."],
+            paragraphs: [
+                "You may review a completed job. Your name, rating and comment are shown publicly. Keep reviews honest and civil. We may hide a review that is abusive or not genuine.",
+            ],
         },
         {
             heading: "Our responsibility",
@@ -146,7 +154,10 @@ export const TERMS: LegalDocument = {
         },
         {
             heading: "Changes and contact",
-            paragraphs: ["We may update these terms. The date at the top shows the latest version, and the version in force when you booked applies to your booking.", `Questions: ${contact}`],
+            paragraphs: [
+                "We may update these terms. The date at the top shows the latest version, and the version in force when you booked applies to your booking.",
+                `Questions: ${contact}`,
+            ],
         },
     ],
 };
@@ -160,14 +171,14 @@ export const GUARANTEE: LegalDocument = {
         {
             heading: "What the guarantee covers",
             paragraphs: [
-                "If the same fault comes back within the guarantee period after a completed service, we will send a technician for a free re-service. The period starts on the day the job is completed.",
+                "If the same fault comes back within the guarantee period after a completed service, we will send a technician for a free re-service. The period starts on the day the job is completed. Spare parts we supplied for that repair are covered for the same period.",
             ],
         },
         {
             heading: "How to claim",
             bullets: [
-                "Open Track booking on our website and enter the mobile number you booked with.",
-                "Find the completed job and choose Claim a free re-service. Tell us what is wrong.",
+                "Open Track & claim on our website and enter the mobile number you booked with. Keep your booking reference ready, because the claim form asks for it.",
+                "Find the completed job and choose Claim guarantee. Tell us what is wrong.",
                 "We review the claim. If it is approved, we book a technician, usually the one who did the original job, and message you the time. If it is declined, we tell you why.",
             ],
         },
@@ -177,6 +188,7 @@ export const GUARANTEE: LegalDocument = {
                 "There is no service charge for the re-service.",
                 "You can claim one free re-service for each job. A declined claim can be raised again while the guarantee is still running.",
                 "A free re-service does not start a new guarantee period.",
+                "There is no guarantee when you pay only the visit fee and no repair is done.",
             ],
         },
         {
@@ -186,12 +198,14 @@ export const GUARANTEE: LegalDocument = {
                 "Damage from misuse, dropping, water, pests, power surges or fire.",
                 "Repairs or changes made by someone else after our visit.",
                 "Claims made after the guarantee period has ended.",
-                "Spare parts are covered by the maker's own warranty, where there is one. Parts needed for a different fault are charged.",
+                "Spare parts you bought yourself or got from someone else. Parts needed for a different fault are charged.",
             ],
         },
         {
             heading: "Our decision",
-            paragraphs: ["We may need to look at the appliance before deciding. Our decision on a claim is made in good faith, and you can call us if you disagree."],
+            paragraphs: [
+                "We may need to look at the appliance before deciding. Our decision on a claim is made in good faith, and you can call us if you disagree.",
+            ],
         },
         {
             heading: "Contact",

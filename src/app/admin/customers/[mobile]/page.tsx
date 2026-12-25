@@ -1,5 +1,5 @@
 "use client";
-import React, { useCallback, useEffect, useState } from "react";
+import React, { use, useState } from "react";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { Ban, Phone } from "lucide-react";
@@ -8,92 +8,81 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAdmin } from "@/components/custom/admin/AdminContext";
 import AdminStatusBadge from "@/components/custom/admin/AdminStatusBadge";
-import { EmptyState, ListSkeleton, PageTitle, Panel, RowCard, StatTile } from "@/components/custom/admin/ui";
+import { useApi, useSave } from "@/components/custom/data/useApi";
+import { useZodForm } from "@/components/custom/data/useZodForm";
+import { ListSkeleton, PageTitle, Panel, RowCard, StatStrip, StatTile } from "@/components/custom/admin/ui";
 import { friendlyDay } from "@/components/custom/technician/techFormat";
 import { CATEGORY_LABELS } from "@/constants/appliances";
 import { rupees } from "@/lib/money";
+import { BlockInputSchema } from "@/schema/customer";
 import type { CustomerDetail } from "@/lib/domain/customers";
+import { placeLabel, serviceLabel, slotLabel } from "@/lib/words";
 
-export default function CustomerPage({ params }: { params: { mobile: string } }) {
+function BlockForm({ url, onClose }: { url: string; onClose: () => void }) {
+  const form = useZodForm(BlockInputSchema, { reason: "" });
+  const save = useSave({
+    fail: "Could not block",
+    onDone: (_, message) => {
+      toast.success(message);
+      onClose();
+    },
+  });
+  return (
+    <form onSubmit={form.handleSubmit((v) => save.send("POST", url, v))} className="grid gap-2" noValidate>
+      <label htmlFor="block-reason" className="text-xs font-medium text-slate-700">
+        Why? (kept in the activity log)
+      </label>
+      <Input className="h-11" maxLength={200} placeholder="e.g. Repeated fake bookings" {...form.bind("block-reason", "reason")} />
+      <div className="flex gap-2">
+        <Button type="button" variant="outline" onClick={onClose} disabled={save.saving}>
+          Cancel
+        </Button>
+        <Button type="submit" className="bg-red-600 hover:bg-red-700" disabled={save.saving || form.watch("reason").trim().length < 3}>
+          {save.saving ? "Blocking..." : "Block this number"}
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+export default function CustomerPage(props: { params: Promise<{ mobile: string }> }) {
+  const params = use(props.params);
   const { me } = useAdmin();
   const isOwner = me?.isOwner ?? false;
-  const [customer, setCustomer] = useState<CustomerDetail | null>(null);
-  const [missing, setMissing] = useState(false);
-  const [reason, setReason] = useState("");
   const [blocking, setBlocking] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const { data: customer, status } = useApi<CustomerDetail>(`/api/admin/customers/${params.mobile}`, { fail: "Could not load the customer", quiet: [404] });
 
-  const load = useCallback(async () => {
-    try {
-      const res = await fetch(`/api/admin/customers/${params.mobile}`);
-      if (res.status === 404) return setMissing(true);
-      const json = await res.json();
-      if (json.status === "success") setCustomer(json.data);
-      else toast.error(json.message || "Could not load the customer");
-    } catch {
-      toast.error("Could not load the customer");
-    }
-  }, [params.mobile]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
-
-  const block = async () => {
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/admin/customers/${params.mobile}/block`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reason }) });
-      const json = await res.json();
-      if (json.status === "success") {
-        toast.success(json.message);
-        setBlocking(false);
-        setReason("");
-        await load();
-      } else toast.error(json.message || "Could not block");
-    } catch {
-      toast.error("Could not block");
-    } finally {
-      setBusy(false);
-    }
+  const blockUrl = `/api/admin/customers/${params.mobile}/block`;
+  const release = useSave({ fail: "Could not unblock", onDone: (_, message) => toast.success(message) });
+  const unblock = () => {
+    if (window.confirm("Let this number book again?")) release.send("DELETE", blockUrl);
   };
 
-  const unblock = async () => {
-    if (!window.confirm("Let this number book again?")) return;
-    setBusy(true);
-    try {
-      const res = await fetch(`/api/admin/customers/${params.mobile}/block`, { method: "DELETE" });
-      const json = await res.json();
-      if (json.status === "success") {
-        toast.success(json.message);
-        await load();
-      } else toast.error(json.message || "Could not unblock");
-    } catch {
-      toast.error("Could not unblock");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  if (missing) return <EmptyState title="Customer not found" text="There are no bookings from this number in your stores." />;
+  if (status === 404)
+    return (
+      <PageTitle
+        back={{ href: "/admin/customers", label: "Customers" }}
+        title="Customer not found"
+        sub="There are no bookings from this number in your stores."
+      />
+    );
   if (!customer) return <ListSkeleton rows={3} />;
   const t = customer.totals;
 
   return (
-    <div className="mx-auto max-w-3xl">
+    <div>
       <PageTitle
+        back={{ href: "/admin/customers", label: "Customers" }}
         title={customer.names[0]}
         sub={
           <>
-            <Link href="/admin/customers" className="text-blue-700 underline">
-              Customers
-            </Link>{" "}
-            · {customer.mobile}
+            {customer.mobile}
             {customer.names.length > 1 && ` · also booked as ${customer.names.slice(1).join(", ")}`}
           </>
         }
       />
 
-      <div className="mb-3 flex flex-wrap gap-2">
+      <div className="mb-4 flex flex-wrap gap-2">
         <Button asChild variant="outline" size="sm">
           <a href={`tel:+91${customer.mobile}`}>
             <Phone className="mr-1.5 h-4 w-4" aria-hidden="true" /> Call
@@ -110,44 +99,49 @@ export default function CustomerPage({ params }: { params: { mobile: string } })
       </div>
 
       {customer.isBlocked && (
-        <div role="status" className="mb-3 rounded-xl border border-red-300 bg-red-50 p-3 text-sm text-red-900">
+        <div role="status" className="mb-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm text-blue-900">
           <p className="flex items-center gap-1.5 font-semibold">
             <Ban className="h-4 w-4" aria-hidden="true" /> This number is blocked and cannot book
           </p>
           {customer.blockedReason && <p className="mt-1">{customer.blockedReason}</p>}
           {isOwner && (
-            <Button size="sm" variant="outline" className="mt-2" onClick={unblock} disabled={busy}>
+            <Button size="sm" variant="outline" className="mt-2" onClick={unblock} disabled={release.saving}>
               Unblock
             </Button>
           )}
         </div>
       )}
 
-      <div className="mb-3 grid grid-cols-2 gap-2 lg:grid-cols-4">
-        <StatTile label="Bookings" value={t.bookings} note={`${t.completed} done · ${t.cancelled} cancelled`} tone="blue" />
-        <StatTile label="Paid" value={rupees(t.spent)} note="Cash collected" tone="green" />
-        <StatTile label="Rating given" value={customer.averageRating ?? "-"} note={customer.averageRating ? "Average of their reviews" : "No reviews yet"} tone="amber" />
-        <StatTile label="Guarantee claims" value={t.claims} note={`Customer since ${new Date(customer.firstBookingAt).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}`} />
+      <div className="mb-4">
+        <StatStrip label="Totals">
+          <StatTile label="Bookings" value={t.bookings} note={`${t.completed} done · ${t.cancelled} cancelled`} />
+          <StatTile label="Paid" value={rupees(t.spent)} note="Cash collected" />
+          <StatTile label="Rating given" value={customer.averageRating ?? "-"} note={customer.averageRating ? "Average of their reviews" : "No reviews yet"} />
+          <StatTile
+            label="Guarantee claims"
+            value={t.claims}
+            note={`Customer since ${new Date(customer.firstBookingAt).toLocaleDateString("en-IN", { month: "short", year: "numeric", timeZone: "Asia/Kolkata" })}`}
+          />
+        </StatStrip>
       </div>
 
-      <Panel title="Bookings" className="mb-3">
-        <ul className="grid gap-2">
+      <Panel title="Bookings" flush className="mb-4">
+        <ul className="divide-y">
           {customer.bookings.map((b) => (
             <li key={b.id}>
               <RowCard href={`/admin/bookings/${b.id}`}>
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <p className="text-sm font-semibold text-blue-800">
-                      {friendlyDay(b.date)}, {b.time}
+                    <p className="text-sm font-semibold text-slate-900">
+                      {friendlyDay(b.date)}, {slotLabel(b.time)}
                     </p>
-                    <p className="truncate text-sm font-medium text-slate-900">
-                      {b.serviceType} <span className="font-normal text-slate-500">· {CATEGORY_LABELS[b.applianceCategory]}</span>
-                    </p>
+                    <p className="truncate text-sm text-slate-900">{serviceLabel(b.serviceType, b.applianceCategory)}</p>
                   </div>
                   <AdminStatusBadge status={b.status} />
                 </div>
-                <p className="mt-1 text-xs text-slate-600">
-                  {b.bookingRef} · {b.town}, {b.district} · {b.technicianName ?? "No technician"} · {b.isWarrantyRedo ? "Free re-service" : rupees(b.amountCollected ?? b.price)}
+                <p className="mt-0.5 text-sm text-slate-600">
+                  {b.bookingRef} · {placeLabel(b.town, b.district)} · {b.technicianName ?? "No technician"} ·{" "}
+                  {b.isWarrantyRedo ? "Free re-service" : rupees(b.amountCollected ?? b.price)}
                   {b.rating ? ` · ${b.rating}★` : ""}
                 </p>
               </RowCard>
@@ -159,23 +153,12 @@ export default function CustomerPage({ params }: { params: { mobile: string } })
       {isOwner && !customer.isBlocked && (
         <Panel title="Block this number">
           {blocking ? (
-            <div className="grid gap-2">
-              <label htmlFor="block-reason" className="text-xs font-medium text-slate-700">
-                Why? (kept in the activity log)
-              </label>
-              <Input id="block-reason" className="h-11" value={reason} maxLength={200} onChange={(e) => setReason(e.target.value)} placeholder="e.g. Repeated fake bookings" />
-              <div className="flex gap-2">
-                <Button variant="outline" onClick={() => setBlocking(false)} disabled={busy}>
-                  Cancel
-                </Button>
-                <Button className="bg-red-600 hover:bg-red-700" onClick={block} disabled={busy || reason.trim().length < 3}>
-                  {busy ? "Blocking..." : "Block this number"}
-                </Button>
-              </div>
-            </div>
+            <BlockForm url={blockUrl} onClose={() => setBlocking(false)} />
           ) : (
             <>
-              <p className="text-sm text-slate-600">A blocked number cannot book on the website or through an assistant. Use this for repeated fake bookings or abuse.</p>
+              <p className="text-sm text-slate-600">
+                A blocked number cannot book on the website or through an assistant. Use this for repeated fake bookings or abuse.
+              </p>
               <Button variant="outline" size="sm" className="mt-2 text-red-700" onClick={() => setBlocking(true)}>
                 <Ban className="mr-1.5 h-4 w-4" aria-hidden="true" /> Block
               </Button>

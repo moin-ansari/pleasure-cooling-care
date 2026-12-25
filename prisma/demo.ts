@@ -7,6 +7,8 @@ import { generateBookingRef } from "../src/lib/bookingRef";
 import { splitCommission } from "../src/lib/money";
 import { rankFor } from "../src/lib/rank";
 import { addDaysToDateString, istDateString, istDateToUtc } from "../src/lib/time";
+import { addSampleReviews } from "./sampleReviews";
+import appliancesdata from "../src/db/appliancesdata.json";
 
 const db = new PrismaClient();
 
@@ -46,9 +48,20 @@ async function main() {
     });
     await db.serviceArea.updateMany({ where: { district: "Bareilly" }, data: { storeId: mainStore.id } });
     await db.serviceArea.updateMany({ where: { district: "Pilibhit" }, data: { storeId: pilStore.id } });
-    const coAdminData = { name: "Pilibhit Manager", phone: "9000000002", password: await bcryptjs.hash("Password#123", 10), isAdmin: true, role: "CO_ADMIN" as const, storeId: pilStore.id, isActive: true };
+    const coAdminData = {
+        name: "Pilibhit Manager",
+        phone: "9000000002",
+        password: await bcryptjs.hash("Password#123", 10),
+        isAdmin: true,
+        role: "CO_ADMIN" as const,
+        storeId: pilStore.id,
+        isActive: true,
+    };
     await db.adminUser.upsert({ where: { email: "pilibhit@example.com" }, update: coAdminData, create: { email: "pilibhit@example.com", ...coAdminData } });
-    const area = { bareilly: await db.serviceArea.findFirstOrThrow({ where: { district: "Bareilly" } }), pilibhit: await db.serviceArea.findFirstOrThrow({ where: { district: "Pilibhit" } }) };
+    const area = {
+        bareilly: await db.serviceArea.findFirstOrThrow({ where: { district: "Bareilly" } }),
+        pilibhit: await db.serviceArea.findFirstOrThrow({ where: { district: "Pilibhit" } }),
+    };
 
     // ---- wipe ----
     await db.review.deleteMany();
@@ -62,75 +75,29 @@ async function main() {
     await db.bookingStatusHistory.deleteMany();
     await db.booking.deleteMany();
 
-    // ---- sample services for every appliance (AC ones come from the normal seed) ----
-    // Refrigerator Install and Geyser Install are retired — not in this list, so a fresh seed never
-    // recreates them (the now-stale rows from an older seed are deactivated separately, below).
-    const extra: { category: string; subType: string; serviceType: string; price: number; warrantyDays: number; image: string; desc: string[] }[] = [
-        {
-            category: "REFRIGERATOR",
-            subType: "Double Door",
-            serviceType: "Refrigerator Repair",
-            price: 349,
-            warrantyDays: 15,
-            image: "/images/appliances/refrigerator-repair.png",
-            desc: ["Diagnosis of cooling, compressor and electrical faults", "Spare parts cost confirmed before any repair"],
-        },
-        {
-            category: "REFRIGERATOR",
-            subType: "Single Door",
-            serviceType: "Refrigerator Repair",
-            price: 299,
-            warrantyDays: 15,
-            image: "/images/appliances/refrigerator-repair.png",
-            desc: ["Diagnosis of cooling, compressor and electrical faults", "Spare parts cost confirmed before any repair"],
-        },
-        {
-            category: "WASHING_MACHINE",
-            subType: "Top Load",
-            serviceType: "Washing Machine Repair",
-            price: 349,
-            warrantyDays: 15,
-            image: "/images/appliances/washing-machine-repair.png",
-            desc: ["Diagnosis of motor, drum and electrical faults", "Spare parts cost confirmed before any repair"],
-        },
-        {
-            category: "WASHING_MACHINE",
-            subType: "Front Load",
-            serviceType: "Washing Machine Deep Clean",
-            price: 899,
-            warrantyDays: 0,
-            image: "/images/appliances/washing-machine-clean.png",
-            desc: ["Drum and tub deep clean to remove odour and residue", "Exterior wipe-down included"],
-        },
-        {
-            category: "GEYSER",
-            subType: "Electric",
-            serviceType: "Geyser Repair",
-            price: 299,
-            warrantyDays: 15,
-            image: "/images/appliances/geyser-repair.jpg",
-            desc: ["Diagnosis of heating element, thermostat and wiring faults", "Spare parts cost confirmed before any repair"],
-        },
-    ];
-    for (const item of extra) {
-        await db.service.upsert({
-            where: {
-                applianceCategory_applianceSubType_serviceType: { applianceCategory: item.category as never, applianceSubType: item.subType, serviceType: item.serviceType },
-            },
-            update: {},
-            create: {
-                applianceCategory: item.category as never,
-                applianceSubType: item.subType,
-                serviceType: item.serviceType,
-                price: item.price,
-                image: item.image,
-                desc: item.desc,
-                warrantyDurationDays: item.warrantyDays,
-            },
+    // ---- services of every appliance: the normal seed adds them hidden, the sample data shows the usual ones ----
+    for (const s of appliancesdata.filter((x) => x.shown)) {
+        await db.service.updateMany({
+            where: { applianceCategory: s.category as never, applianceSubType: s.subType, serviceType: s.serviceType },
+            data: { isActive: true },
         });
     }
+    // Retired and hidden, but kept so the older sample bookings that used it still have a service.
+    const retired = { applianceCategory: "GEYSER" as const, applianceSubType: "Standard", serviceType: "Geyser Install" };
+    await db.service.upsert({
+        where: { applianceCategory_applianceSubType_serviceType: retired },
+        update: {},
+        create: {
+            ...retired,
+            price: 449,
+            image: "/images/appliances/geyser.webp",
+            desc: ["Mounting, pipe connection and safety check"],
+            warrantyDurationDays: 30,
+        },
+    });
     await db.service.updateMany({ where: { serviceType: { in: ["Refrigerator Install", "Geyser Install"] } }, data: { isActive: false } });
-    const svc = async (category: string, serviceType: string) => db.service.findFirstOrThrow({ where: { applianceCategory: category as never, serviceType }, orderBy: { price: "asc" } });
+    const svc = async (category: string, serviceType: string) =>
+        db.service.findFirstOrThrow({ where: { applianceCategory: category as never, serviceType }, orderBy: { price: "asc" } });
 
     // ---- technicians ----
     const pinHash = await bcryptjs.hash("123456", 10);
@@ -159,7 +126,11 @@ async function main() {
             rank: "BRONZE" as const,
             serviceAreas: { set: p.areas.map((a) => ({ id: a.id })) },
         };
-        const t = await db.technician.upsert({ where: { workEmail: p.email }, update: data, create: { ...data, serviceAreas: { connect: p.areas.map((a) => ({ id: a.id })) } } });
+        const t = await db.technician.upsert({
+            where: { workEmail: p.email },
+            update: data,
+            create: { ...data, serviceAreas: { connect: p.areas.map((a) => ({ id: a.id })) } },
+        });
         tech[p.name.split(" ")[0]] = { id: t.id, name: t.name, storeId: t.storeId };
     }
 
@@ -178,119 +149,358 @@ async function main() {
     const nextCustomer = () => customers[cust++ % customers.length];
 
     const created: Record<string, { id: string; ref: string }> = {};
-    const mk = async (key: string, o: { status: Status; category: string; service: string; techName?: string; dateOffset: number; time: string; createdAgo: number; area?: "bareilly" | "pilibhit"; labor?: number; parts?: number; collected?: number; completedAgo?: number; cancel?: string; customerIdx?: number; note?: string; redoOf?: string }) => {
-      const [name, mobile, town, pincode, street] = o.customerIdx !== undefined ? customers[o.customerIdx] : nextCustomer();
-      const s = await svc(o.category, o.service);
-      const t = o.techName ? tech[o.techName] : undefined;
-      const a = area[o.area ?? "bareilly"];
-      const createdAt = ago(o.createdAgo);
-      const completedAt = o.status === "COMPLETED" ? ago(o.completedAgo ?? 2 * HOUR) : null;
-      const arrival = new Date(day(o.dateOffset).getTime() + 10 * HOUR);
-      const labor = o.labor ?? 0;
-      const booking = await db.booking.create({
-        data: {
-          bookingRef: generateBookingRef(),
-          source: key === "redo" ? "ADMIN" : "WEB",
-          status: o.status,
-          customerName: name,
-          mobile,
-          streetAddress: street,
-          town,
-          pincode,
-          serviceAreaId: a.id,
-          storeId: a.storeId,
-          lat: 28.367 + Math.random() * 0.03,
-          lng: 79.43 + Math.random() * 0.03,
-          date: day(o.dateOffset),
-          time: o.time,
-          confirmedArrivalAt: o.status === "NEW" || o.status === "CANCELLED" ? null : arrival,
-          etaAt: o.status === "ARRIVING" ? new Date(Date.now() + 20 * MIN) : null,
-          serviceId: s.id,
-          applianceCategory: s.applianceCategory,
-          applianceSubType: s.applianceSubType,
-          serviceType: s.serviceType,
-          price: key === "redo" ? 0 : s.price,
-          laborAmount: labor,
-          partsAmount: o.parts ?? 0,
-          amountCollected: o.status === "COMPLETED" ? o.collected ?? labor + (o.parts ?? 0) : null,
-          commissionRateApplied: o.status === "COMPLETED" ? "15.00" : null,
-          commissionFlatApplied: o.status === "COMPLETED" ? "0.00" : null,
-          technicianId: t?.id ?? null,
-          warrantyClaimOfId: o.redoOf ? created[o.redoOf].id : null,
-          warrantyExpiresAt: completedAt && s.warrantyDurationDays > 0 && !o.redoOf ? new Date(completedAt.getTime() + s.warrantyDurationDays * DAY) : null,
-          cancelReason: o.cancel ?? null,
-          technicianNotes: o.status === "DELAYED" ? "Spare part not available, will return tomorrow" : o.note ?? null,
-          completedAt,
-          createdAt,
-          utmSource: key === "ad1" || key === "ad2" ? "google" : null,
-          utmCampaign: key === "ad1" || key === "ad2" ? "ac-summer" : null,
+    const mk = async (
+        key: string,
+        o: {
+            status: Status;
+            category: string;
+            service: string;
+            techName?: string;
+            dateOffset: number;
+            time: string;
+            createdAgo: number;
+            area?: "bareilly" | "pilibhit";
+            labor?: number;
+            parts?: number;
+            collected?: number;
+            completedAgo?: number;
+            cancel?: string;
+            customerIdx?: number;
+            note?: string;
+            problem?: string;
+            redoOf?: string;
         },
-      });
-      let at = createdAt.getTime();
-      const steps = PATH[o.status];
-      for (let i = 0; i < steps.length; i++) {
-        at += 12 * MIN;
-        await db.bookingStatusHistory.create({
-          data: {
-            bookingId: booking.id,
-            fromStatus: i === 0 ? null : steps[i - 1],
-            toStatus: steps[i],
-            changedByType: i === 0 ? "customer" : steps[i] === "CANCELLED" ? (o.cancel?.startsWith("Customer") ? "customer" : "admin") : steps[i] === "CONFIRMED" ? "admin" : "technician",
-            changedById: i === 0 ? null : steps[i] === "CONFIRMED" || steps[i] === "CANCELLED" ? null : t?.id ?? null,
-            note: steps[i] === "CANCELLED" ? o.cancel ?? null : steps[i] === "DELAYED" ? "Spare part not available, will return tomorrow" : null,
-            createdAt: new Date(Math.min(at, completedAt ? completedAt.getTime() : Date.now())),
-          },
+    ) => {
+        const [name, mobile, town, pincode, street] = o.customerIdx !== undefined ? customers[o.customerIdx] : nextCustomer();
+        const s = await svc(o.category, o.service);
+        const t = o.techName ? tech[o.techName] : undefined;
+        const a = area[o.area ?? "bareilly"];
+        const createdAt = ago(o.createdAgo);
+        const completedAt = o.status === "COMPLETED" ? ago(o.completedAgo ?? 2 * HOUR) : null;
+        const arrival = new Date(day(o.dateOffset).getTime() + 10 * HOUR);
+        const labor = o.labor ?? 0;
+        const booking = await db.booking.create({
+            data: {
+                bookingRef: generateBookingRef(),
+                source: key === "redo" ? "ADMIN" : "WEB",
+                status: o.status,
+                customerName: name,
+                mobile,
+                streetAddress: street,
+                town,
+                pincode,
+                serviceAreaId: a.id,
+                storeId: a.storeId,
+                lat: 28.367 + Math.random() * 0.03,
+                lng: 79.43 + Math.random() * 0.03,
+                date: day(o.dateOffset),
+                time: o.time,
+                confirmedArrivalAt: o.status === "NEW" || o.status === "CANCELLED" ? null : arrival,
+                etaAt: o.status === "ARRIVING" ? new Date(Date.now() + 20 * MIN) : null,
+                serviceId: s.id,
+                applianceCategory: s.applianceCategory,
+                applianceSubType: s.applianceSubType,
+                serviceType: s.serviceType,
+                problem: o.problem,
+                price: key === "redo" ? 0 : s.price,
+                laborAmount: labor,
+                partsAmount: o.parts ?? 0,
+                amountCollected: o.status === "COMPLETED" ? (o.collected ?? labor + (o.parts ?? 0)) : null,
+                commissionRateApplied: o.status === "COMPLETED" ? "15.00" : null,
+                commissionFlatApplied: o.status === "COMPLETED" ? "0.00" : null,
+                technicianId: t?.id ?? null,
+                warrantyClaimOfId: o.redoOf ? created[o.redoOf].id : null,
+                warrantyExpiresAt:
+                    completedAt && s.warrantyDurationDays > 0 && !o.redoOf ? new Date(completedAt.getTime() + s.warrantyDurationDays * DAY) : null,
+                cancelReason: o.cancel ?? null,
+                technicianNotes: o.status === "DELAYED" ? "Spare part not available, will return tomorrow" : (o.note ?? null),
+                completedAt,
+                createdAt,
+                utmSource: key === "ad1" || key === "ad2" ? "google" : null,
+                utmCampaign: key === "ad1" || key === "ad2" ? "ac-summer" : null,
+            },
         });
-      }
-      if (o.status === "COMPLETED" && t) {
-        const inPilibhit = a.storeId === pilStore.id;
-        const split = splitCommission(labor, { ratePercent: 20, ownerRatePercent: inPilibhit ? 10 : 20, flatAmount: 0 });
-        if (split.technicianOwes > 0) {
-          await db.ledgerEntry.create({
-            data: { technicianId: t.id, storeId: a.storeId, bookingId: booking.id, type: "COMMISSION_OWED", amount: split.technicianOwes.toFixed(2), note: `20% of ₹${labor}`, createdAt: completedAt! },
-          });
-          if (inPilibhit) {
-            await db.storeLedgerEntry.create({
-              data: { storeId: a.storeId, bookingId: booking.id, type: "OWNER_SHARE_OWED", amount: split.ownerShare.toFixed(2), note: `Owner share of ${booking.bookingRef}`, createdAt: completedAt! },
+        let at = createdAt.getTime();
+        const steps = PATH[o.status];
+        for (let i = 0; i < steps.length; i++) {
+            at += 12 * MIN;
+            await db.bookingStatusHistory.create({
+                data: {
+                    bookingId: booking.id,
+                    fromStatus: i === 0 ? null : steps[i - 1],
+                    toStatus: steps[i],
+                    changedByType:
+                        i === 0
+                            ? "customer"
+                            : steps[i] === "CANCELLED"
+                              ? o.cancel?.startsWith("Customer")
+                                  ? "customer"
+                                  : "admin"
+                              : steps[i] === "CONFIRMED"
+                                ? "admin"
+                                : "technician",
+                    changedById: i === 0 ? null : steps[i] === "CONFIRMED" || steps[i] === "CANCELLED" ? null : (t?.id ?? null),
+                    note: steps[i] === "CANCELLED" ? (o.cancel ?? null) : steps[i] === "DELAYED" ? "Spare part not available, will return tomorrow" : null,
+                    createdAt: new Date(Math.min(at, completedAt ? completedAt.getTime() : Date.now())),
+                },
             });
-          }
         }
-        await db.booking.update({ where: { id: booking.id }, data: { commissionRateApplied: "20.00", ownerRateApplied: inPilibhit ? "10.00" : "20.00", commissionFlatApplied: "0.00" } });
-      }
-      created[key] = { id: booking.id, ref: booking.bookingRef };
-      return booking;
+        if (o.status === "COMPLETED" && t) {
+            const inPilibhit = a.storeId === pilStore.id;
+            const split = splitCommission(labor, { ratePercent: 20, ownerRatePercent: inPilibhit ? 10 : 20, flatAmount: 0 });
+            if (split.technicianOwes > 0) {
+                await db.ledgerEntry.create({
+                    data: {
+                        technicianId: t.id,
+                        storeId: a.storeId,
+                        bookingId: booking.id,
+                        type: "COMMISSION_OWED",
+                        amount: split.technicianOwes.toFixed(2),
+                        note: `20% of ₹${labor}`,
+                        createdAt: completedAt!,
+                    },
+                });
+                if (inPilibhit) {
+                    await db.storeLedgerEntry.create({
+                        data: {
+                            storeId: a.storeId,
+                            bookingId: booking.id,
+                            type: "OWNER_SHARE_OWED",
+                            amount: split.ownerShare.toFixed(2),
+                            note: `Owner share of ${booking.bookingRef}`,
+                            createdAt: completedAt!,
+                        },
+                    });
+                }
+            }
+            await db.booking.update({
+                where: { id: booking.id },
+                data: { commissionRateApplied: "20.00", ownerRateApplied: inPilibhit ? "10.00" : "20.00", commissionFlatApplied: "0.00" },
+            });
+        }
+        created[key] = { id: booking.id, ref: booking.bookingRef };
+        return booking;
     };
 
     // New (waiting for a technician). The first has waited long enough to be flagged.
     await mk("new1", { status: "NEW", category: "AC", service: "AC Repair", dateOffset: 0, time: "04:00 PM", createdAgo: 90 * MIN });
-    await mk("new2", { status: "NEW", category: "REFRIGERATOR", service: "Refrigerator Repair", dateOffset: 1, time: "10:00 AM", createdAgo: 8 * MIN });
-    await mk("new3", { status: "NEW", category: "GEYSER", service: "Geyser Repair", dateOffset: 1, time: "02:00 PM", createdAgo: 3 * MIN, area: "pilibhit", customerIdx: 4 });
+    await mk("new2", {
+        status: "NEW",
+        category: "REFRIGERATOR",
+        service: "Refrigerator Repair",
+        problem: "Not cooling: freezer is fine",
+        dateOffset: 1,
+        time: "10:00 AM",
+        createdAgo: 8 * MIN,
+    });
+    await mk("new3", {
+        status: "NEW",
+        category: "GEYSER",
+        service: "Geyser Repair",
+        dateOffset: 1,
+        time: "02:00 PM",
+        createdAgo: 3 * MIN,
+        area: "pilibhit",
+        customerIdx: 4,
+    });
     // Confirmed
     await mk("conf1", { status: "CONFIRMED", category: "AC", service: "AC Repair", techName: "Ravi", dateOffset: 0, time: "06:00 PM", createdAgo: 5 * HOUR });
-    await mk("conf2", { status: "CONFIRMED", category: "WASHING_MACHINE", service: "Washing Machine Repair", techName: "Sanjay", dateOffset: 1, time: "12:00 PM", createdAgo: 4 * HOUR });
-    await mk("conf3", { status: "CONFIRMED", category: "AC", service: "AC Repair", techName: "Amit", dateOffset: -1, time: "02:00 PM", createdAgo: 30 * HOUR, note: "Technician has not started" });
+    await mk("conf2", {
+        status: "CONFIRMED",
+        category: "WASHING_MACHINE",
+        service: "Washing Machine Repair",
+        techName: "Sanjay",
+        dateOffset: 1,
+        time: "12:00 PM",
+        createdAgo: 4 * HOUR,
+    });
+    await mk("conf3", {
+        status: "CONFIRMED",
+        category: "AC",
+        service: "AC Repair",
+        techName: "Amit",
+        dateOffset: -1,
+        time: "02:00 PM",
+        createdAgo: 30 * HOUR,
+        note: "Technician has not started",
+    });
     // In progress
-    await mk("arr", { status: "ARRIVING", category: "AC", service: "AC Repair", techName: "Ravi", dateOffset: 0, time: "12:00 PM", createdAgo: 6 * HOUR, customerIdx: 6 });
-    await mk("work", { status: "WORKING", category: "REFRIGERATOR", service: "Refrigerator Repair", techName: "Sanjay", dateOffset: 0, time: "10:00 AM", createdAgo: 7 * HOUR });
-    await mk("delay", { status: "DELAYED", category: "GEYSER", service: "Geyser Repair", techName: "Imran", dateOffset: 0, time: "10:00 AM", createdAgo: 8 * HOUR, area: "pilibhit", customerIdx: 5 });
+    await mk("arr", {
+        status: "ARRIVING",
+        category: "AC",
+        service: "AC Repair",
+        techName: "Ravi",
+        dateOffset: 0,
+        time: "12:00 PM",
+        createdAgo: 6 * HOUR,
+        customerIdx: 6,
+    });
+    await mk("work", {
+        status: "WORKING",
+        category: "REFRIGERATOR",
+        service: "Refrigerator Repair",
+        techName: "Sanjay",
+        dateOffset: 0,
+        time: "10:00 AM",
+        createdAgo: 7 * HOUR,
+    });
+    await mk("delay", {
+        status: "DELAYED",
+        category: "GEYSER",
+        service: "Geyser Repair",
+        techName: "Imran",
+        dateOffset: 0,
+        time: "10:00 AM",
+        createdAgo: 8 * HOUR,
+        area: "pilibhit",
+        customerIdx: 5,
+    });
     // Completed (guarantee running on most)
-    await mk("done1", { status: "COMPLETED", category: "AC", service: "AC Repair", techName: "Ravi", dateOffset: 0, time: "10:00 AM", createdAgo: 9 * HOUR, labor: 299, parts: 500, completedAgo: 2 * HOUR, customerIdx: 6 });
-    await mk("done2", { status: "COMPLETED", category: "REFRIGERATOR", service: "Refrigerator Repair", techName: "Ravi", dateOffset: -1, time: "12:00 PM", createdAgo: 30 * HOUR, labor: 349, parts: 0, completedAgo: 26 * HOUR });
-    await mk("done3", { status: "COMPLETED", category: "WASHING_MACHINE", service: "Washing Machine Repair", techName: "Sanjay", dateOffset: -2, time: "02:00 PM", createdAgo: 55 * HOUR, labor: 349, parts: 850, completedAgo: 50 * HOUR });
-    await mk("done4", { status: "COMPLETED", category: "GEYSER", service: "Geyser Install", techName: "Amit", dateOffset: -3, time: "10:00 AM", createdAgo: 80 * HOUR, labor: 449, parts: 0, completedAgo: 74 * HOUR });
-    await mk("done5", { status: "COMPLETED", category: "AC", service: "Gas leak fix & refill", techName: "Imran", dateOffset: -5, time: "04:00 PM", createdAgo: 130 * HOUR, labor: 2449, parts: 0, completedAgo: 120 * HOUR, area: "pilibhit", customerIdx: 5 });
-    await mk("done6", { status: "COMPLETED", category: "AC", service: "AC Repair", techName: "Amit", dateOffset: -20, time: "10:00 AM", createdAgo: 20 * DAY + HOUR, labor: 299, parts: 200, completedAgo: 20 * DAY });
+    await mk("done1", {
+        status: "COMPLETED",
+        category: "AC",
+        service: "AC Repair",
+        techName: "Ravi",
+        dateOffset: 0,
+        time: "10:00 AM",
+        createdAgo: 9 * HOUR,
+        labor: 299,
+        parts: 500,
+        completedAgo: 2 * HOUR,
+        customerIdx: 6,
+    });
+    await mk("done2", {
+        status: "COMPLETED",
+        category: "REFRIGERATOR",
+        service: "Refrigerator Repair",
+        techName: "Ravi",
+        dateOffset: -1,
+        time: "12:00 PM",
+        createdAgo: 30 * HOUR,
+        labor: 349,
+        parts: 0,
+        completedAgo: 26 * HOUR,
+    });
+    await mk("done3", {
+        status: "COMPLETED",
+        category: "WASHING_MACHINE",
+        service: "Washing Machine Repair",
+        techName: "Sanjay",
+        dateOffset: -2,
+        time: "02:00 PM",
+        createdAgo: 55 * HOUR,
+        labor: 349,
+        parts: 850,
+        completedAgo: 50 * HOUR,
+    });
+    await mk("done4", {
+        status: "COMPLETED",
+        category: "GEYSER",
+        service: "Geyser Install",
+        techName: "Amit",
+        dateOffset: -3,
+        time: "10:00 AM",
+        createdAgo: 80 * HOUR,
+        labor: 449,
+        parts: 0,
+        completedAgo: 74 * HOUR,
+    });
+    await mk("done5", {
+        status: "COMPLETED",
+        category: "AC",
+        service: "Gas leak fix & refill",
+        techName: "Imran",
+        dateOffset: -5,
+        time: "04:00 PM",
+        createdAgo: 130 * HOUR,
+        labor: 2449,
+        parts: 0,
+        completedAgo: 120 * HOUR,
+        area: "pilibhit",
+        customerIdx: 5,
+    });
+    await mk("done6", {
+        status: "COMPLETED",
+        category: "AC",
+        service: "AC Repair",
+        techName: "Amit",
+        dateOffset: -20,
+        time: "10:00 AM",
+        createdAgo: 20 * DAY + HOUR,
+        labor: 299,
+        parts: 200,
+        completedAgo: 20 * DAY,
+    });
     await mk("ad1", { status: "NEW", category: "AC", service: "AC Repair", dateOffset: 2, time: "10:00 AM", createdAgo: 20 * MIN, customerIdx: 7 });
-    await mk("ad2", { status: "COMPLETED", category: "AC", service: "AC Repair", techName: "Ravi", dateOffset: -4, time: "12:00 PM", createdAgo: 100 * HOUR, labor: 299, parts: 0, completedAgo: 96 * HOUR, customerIdx: 7 });
+    await mk("ad2", {
+        status: "COMPLETED",
+        category: "AC",
+        service: "AC Repair",
+        techName: "Ravi",
+        dateOffset: -4,
+        time: "12:00 PM",
+        createdAgo: 100 * HOUR,
+        labor: 299,
+        parts: 0,
+        completedAgo: 96 * HOUR,
+        customerIdx: 7,
+    });
     // Cancelled
-    await mk("can1", { status: "CANCELLED", category: "AC", service: "AC Repair", dateOffset: 1, time: "10:00 AM", createdAgo: 12 * HOUR, cancel: "Customer changed their mind" });
-    await mk("can2", { status: "CANCELLED", category: "REFRIGERATOR", service: "Refrigerator Repair", techName: "Ravi", dateOffset: 0, time: "02:00 PM", createdAgo: 10 * HOUR, cancel: "Customer not reachable on phone" });
+    await mk("can1", {
+        status: "CANCELLED",
+        category: "AC",
+        service: "AC Repair",
+        dateOffset: 1,
+        time: "10:00 AM",
+        createdAgo: 12 * HOUR,
+        cancel: "Customer changed their mind",
+    });
+    await mk("can2", {
+        status: "CANCELLED",
+        category: "REFRIGERATOR",
+        service: "Refrigerator Repair",
+        techName: "Ravi",
+        dateOffset: 0,
+        time: "02:00 PM",
+        createdAgo: 10 * HOUR,
+        cancel: "Customer not reachable on phone",
+    });
 
     // Guarantee: one pending claim, one approved with its free re-service, one expired, one declined.
-    await db.warrantyClaim.create({ data: { originalBookingId: created.done2.id, issueDescription: "The fridge is not cooling again, water at the bottom", createdAt: ago(3 * HOUR) } });
-    await db.warrantyClaim.create({ data: { originalBookingId: created.done3.id, issueDescription: "Drum makes a loud noise while spinning", status: "REJECTED", rejectReason: "Damage from a fall is not covered", resolvedAt: ago(20 * HOUR), createdAt: ago(30 * HOUR) } });
-    await mk("redo", { status: "CONFIRMED", category: "GEYSER", service: "Geyser Install", techName: "Amit", dateOffset: 1, time: "04:00 PM", createdAgo: 5 * HOUR, customerIdx: 3, redoOf: "done4" });
-    await db.warrantyClaim.create({ data: { originalBookingId: created.done4.id, createdBookingId: created.redo.id, issueDescription: "Water is leaking from the geyser tank joint", status: "APPROVED", resolvedAt: ago(5 * HOUR), createdAt: ago(8 * HOUR) } });
+    await db.warrantyClaim.create({
+        data: { originalBookingId: created.done2.id, issueDescription: "The fridge is not cooling again, water at the bottom", createdAt: ago(3 * HOUR) },
+    });
+    await db.warrantyClaim.create({
+        data: {
+            originalBookingId: created.done3.id,
+            issueDescription: "Drum makes a loud noise while spinning",
+            status: "REJECTED",
+            rejectReason: "Damage from a fall is not covered",
+            resolvedAt: ago(20 * HOUR),
+            createdAt: ago(30 * HOUR),
+        },
+    });
+    await mk("redo", {
+        status: "CONFIRMED",
+        category: "GEYSER",
+        service: "Geyser Install",
+        techName: "Amit",
+        dateOffset: 1,
+        time: "04:00 PM",
+        createdAgo: 5 * HOUR,
+        customerIdx: 3,
+        redoOf: "done4",
+    });
+    await db.warrantyClaim.create({
+        data: {
+            originalBookingId: created.done4.id,
+            createdBookingId: created.redo.id,
+            issueDescription: "Water is leaking from the geyser tank joint",
+            status: "APPROVED",
+            resolvedAt: ago(5 * HOUR),
+            createdAt: ago(8 * HOUR),
+        },
+    });
     await db.booking.update({ where: { id: created.done6.id }, data: { warrantyExpiresAt: ago(10 * DAY) } });
 
     // Reviews on three completed jobs.
@@ -304,10 +514,33 @@ async function main() {
         await db.review.create({ data: { bookingId: b.id, technicianId: b.technicianId!, customerName: b.customerName, rating, comment } });
     }
 
+    // Every service gets a few ratings, so none looks empty on the website.
+    await addSampleReviews(db);
+
     // Money: an office payment, an adjustment, expenses and ad spend.
-    await db.ledgerEntry.create({ data: { technicianId: tech.Ravi.id, storeId: tech.Ravi.storeId, type: "OFFICE_PAYMENT", amount: "-40.00", note: "Cash paid at office", createdAt: ago(20 * HOUR) } });
-    await db.ledgerEntry.create({ data: { technicianId: tech.Sanjay.id, storeId: tech.Sanjay.storeId, type: "ADJUSTMENT", amount: "-10.00", note: "Goodwill for a late job", createdAt: ago(40 * HOUR) } });
-    await db.storeLedgerEntry.create({ data: { storeId: pilStore.id, type: "STORE_PAYMENT", amount: "-100.00", note: "Paid to the owner", createdAt: ago(10 * HOUR) } });
+    await db.ledgerEntry.create({
+        data: {
+            technicianId: tech.Ravi.id,
+            storeId: tech.Ravi.storeId,
+            type: "OFFICE_PAYMENT",
+            amount: "-40.00",
+            note: "Cash paid at office",
+            createdAt: ago(20 * HOUR),
+        },
+    });
+    await db.ledgerEntry.create({
+        data: {
+            technicianId: tech.Sanjay.id,
+            storeId: tech.Sanjay.storeId,
+            type: "ADJUSTMENT",
+            amount: "-10.00",
+            note: "Goodwill for a late job",
+            createdAt: ago(40 * HOUR),
+        },
+    });
+    await db.storeLedgerEntry.create({
+        data: { storeId: pilStore.id, type: "STORE_PAYMENT", amount: "-100.00", note: "Paid to the owner", createdAt: ago(10 * HOUR) },
+    });
     const today = istDateToUtc(istDateString());
     const expenses: [string, string, number, number, string | null][] = [
         ["EXPENSE", "Fuel", 250, 0, "Technician bike fuel"],
@@ -319,7 +552,16 @@ async function main() {
         await db.expense.create({ data: { type: type as never, category, amount: amount.toFixed(2), date: new Date(today.getTime() - back * DAY), note } });
     }
     // One cost that belongs to the Pilibhit store only.
-    await db.expense.create({ data: { type: "EXPENSE", category: "Office rent", amount: "1500.00", date: new Date(today.getTime() - DAY), note: "Pilibhit office", storeId: pilStore.id } });
+    await db.expense.create({
+        data: {
+            type: "EXPENSE",
+            category: "Office rent",
+            amount: "1500.00",
+            date: new Date(today.getTime() - DAY),
+            note: "Pilibhit office",
+            storeId: pilStore.id,
+        },
+    });
 
     // Technician stats from what was just created.
     const settings = await db.settings.findUniqueOrThrow({ where: { id: 1 } });
@@ -332,7 +574,10 @@ async function main() {
         const jobs = await db.booking.count({ where: { technicianId: t.id, status: "COMPLETED" } });
         const agg = await db.review.aggregate({ where: { technicianId: t.id, isPublic: true }, _avg: { rating: true }, _count: { _all: true } });
         const avg = Math.round((agg._avg.rating ?? 0) * 100) / 100;
-        await db.technician.update({ where: { id: t.id }, data: { jobsCompletedCount: jobs, averageRating: avg, ratingCount: agg._count._all, rank: rankFor(jobs, avg, thresholds) } });
+        await db.technician.update({
+            where: { id: t.id },
+            data: { jobsCompletedCount: jobs, averageRating: avg, ratingCount: agg._count._all, rank: rankFor(jobs, avg, thresholds) },
+        });
     }
 
     const counts = await db.booking.groupBy({ by: ["status"], _count: { _all: true } });

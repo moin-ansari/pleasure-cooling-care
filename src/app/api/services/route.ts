@@ -35,7 +35,8 @@ export async function POST(request: NextRequest) {
         const adminId = scope.adminId;
 
         const result = await createServices(adminId, await request.json());
-        if (!result.ok) return NextResponse.json({ status: "error", code: result.code, message: result.message }, { status: result.code === "duplicate" ? 409 : 400 });
+        if (!result.ok)
+            return NextResponse.json({ status: "error", code: result.code, message: result.message }, { status: result.code === "duplicate" ? 409 : 400 });
 
         revalidateTag(STOREFRONT_TAG);
         const n = result.data.length;
